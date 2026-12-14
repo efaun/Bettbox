@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/guides/index.md", "reason": "Verification rule: verify every CRITICAL/WARNING finding against actual code before prioritizing (budget ~35% false positives)"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Check frontGroups flows correctly across Rust JSON -> Dart record -> node patch -> Go dialer-proxy"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "Frontend quality standards for the edit_node.dart / scripts.dart changes"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Backend quality standards for the EXTRACT_OPTIONS change and its tests"}
