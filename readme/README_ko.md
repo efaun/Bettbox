@@ -205,6 +205,14 @@ const Compatible_With_Bettbox = {
 };
 ```
 
+관리 모드에서는 실행 중인 설정의 정책 그룹이 랜딩 노드의 "프런트 프록시" 목록에 자동으로 표시됩니다. 설정을 처음 적용하기 전에 사용자 지정 그룹을 표시하려면 그룹 이름을 명시적으로 선언할 수 있습니다:
+
+```js
+Compatible_With_Bettbox.frontGroups = ['수동 선택', '자동 테스트', '폴백', '로드 밸런스'];
+```
+
+`frontGroups`는 그룹 이름만 받으며 `select`, `url-test`, `fallback`, `load-balance` 등 그룹 유형을 제한하지 않습니다.
+
 </details>
 
 <br />

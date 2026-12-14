@@ -205,6 +205,14 @@ const Compatible_With_Bettbox = {
 };
 ```
 
+In managed mode, policy groups from the running configuration are automatically available as front proxies for landing nodes. To show custom groups before the configuration is applied for the first time, declare their names explicitly:
+
+```js
+Compatible_With_Bettbox.frontGroups = ['Manual', 'URL Test', 'Fallback', 'Load Balance'];
+```
+
+`frontGroups` contains names only and accepts any group type, including `select`, `url-test`, `fallback`, and `load-balance`.
+
 </details>
 
 <br />

@@ -201,6 +201,14 @@ const Compatible_With_Bettbox = {
 };
 ```
 
+托管模式下，已运行配置中的策略组会自动出现在落地节点的「前置代理」列表中。若希望在首次应用配置前显示自定义组，也可以声明任意类型的组名：
+
+```js
+Compatible_With_Bettbox.frontGroups = ['手动选择', '自动测速', '故障转移', '负载均衡'];
+```
+
+`frontGroups` 只接受组名，不限制 `select`、`url-test`、`fallback` 或 `load-balance` 类型。
+
 </details>
 
 <br />

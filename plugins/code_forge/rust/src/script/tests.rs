@@ -474,8 +474,34 @@ fn extracts_script_options() {
             "options": { "ai": true, "streaming": true, "ads": false },
             "icons": { "AI": "ai.png", "Streaming": "tv.png" },
             "policyGroupOptions": ["AI", "Streaming"],
+            "frontGroups": [],
         })
     );
+}
+
+#[test]
+fn extracts_front_groups_without_filtering_by_type() {
+    let script = r#"
+        const Compatible_With_Bettbox = {
+            frontGroups: ['选择组', '测速组', '回退组', '负载组', 42, '']
+        };
+    "#;
+
+    let options: Json = serde_json::from_str(&extract_options(script).unwrap()).unwrap();
+
+    assert_eq!(
+        options["frontGroups"],
+        json!(["选择组", "测速组", "回退组", "负载组"])
+    );
+}
+
+#[test]
+fn ignores_a_non_array_front_groups_declaration() {
+    let script = "const Compatible_With_Bettbox = { frontGroups: '选择组' };";
+
+    let options: Json = serde_json::from_str(&extract_options(script).unwrap()).unwrap();
+
+    assert_eq!(options["frontGroups"], json!([]));
 }
 
 #[test]
@@ -495,7 +521,7 @@ fn extracts_empty_options_from_a_plain_script() {
 
     assert_eq!(
         options,
-        json!({ "options": {}, "icons": {}, "policyGroupOptions": [] })
+        json!({ "options": {}, "icons": {}, "policyGroupOptions": [], "frontGroups": [] })
     );
 }
 
