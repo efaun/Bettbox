@@ -1,0 +1,28 @@
+{
+  "id": "android-accessibility-keepalive",
+  "name": "android-accessibility-keepalive",
+  "title": "Android Accessibility Keep-Alive Research",
+  "description": "Assess Android accessibility-service keep-alive feasibility and an upstream-friendly, highly decoupled integration.",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Bernie",
+  "assignee": "Bernie",
+  "createdAt": "2026-12-15",
+  "completedAt": null,
+  "branch": "custom/managed-front-groups",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-15-combined-android-keepalive"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

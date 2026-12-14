@@ -20,6 +20,7 @@ import androidx.core.content.getSystemService
 import com.appshub.bettbox.BettboxApplication
 import com.appshub.bettbox.GlobalState
 import com.appshub.bettbox.RunState
+import com.appshub.bettbox.keepalive.KeepAliveController
 import com.appshub.bettbox.core.Core
 import com.appshub.bettbox.extensions.awaitResult
 import com.appshub.bettbox.extensions.asSocketAddressText
@@ -682,6 +683,12 @@ data object VpnPlugin {
             true
         }
         onUpdateNetwork()
+        if (started) {
+            KeepAliveController.onCoreStarted(
+                if (currentOptions.enable) BettboxVpnService::class.java.name
+                else BettboxService::class.java.name
+            )
+        }
         if (started) ServicePlugin.notifyRunStateChanged(RunState.START)
     }
 
@@ -740,6 +747,7 @@ data object VpnPlugin {
     }
 
     fun handleStop(force: Boolean = false) {
+        KeepAliveController.onCoreStopped()
         val serviceRef: BaseServiceInterface?
         val wasBound: Boolean
         val shouldForceStop: Boolean
@@ -808,6 +816,7 @@ data object VpnPlugin {
             GlobalState.updateRunState(RunState.STOP)
             GlobalState.isSmartStopped = true
         }
+        KeepAliveController.onCoreStopped()
         stopSpeedTicker()
         suspendModule?.uninstall()
         suspendModule = null

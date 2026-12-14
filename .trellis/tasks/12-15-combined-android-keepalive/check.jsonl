@@ -1,0 +1,1 @@
+{"file": ".trellis/tasks/12-15-android-accessibility-keepalive/research.md", "reason": "Verify implementation against platform limits, explicit-stop behavior, R8, and the device validation matrix."}
