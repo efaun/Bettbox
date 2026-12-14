@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/guides/index.md", "reason": "Pre-modification rule: search before changing any value; false-positive review patterns"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Feature spans Rust EXTRACT_OPTIONS -> Dart record/UI -> Go patchNodes; cross-layer data contract must stay consistent"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "New record field + new script key repeat existing patterns (policyGroupOptions, nodeRegions) - mirror them instead of inventing new shapes"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "Frontend layer guidelines entry point before editing lib/views and lib/views/profiles"}
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend layer guidelines entry point before editing plugins/code_forge/rust"}
