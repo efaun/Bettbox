@@ -2,6 +2,7 @@ import 'package:bett_box/common/common.dart';
 import 'package:bett_box/common/network_matcher.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/plugins/app.dart';
+import 'package:bett_box/widgets/keep_alive_section.dart';
 import 'package:bett_box/plugins/service.dart';
 import 'package:bett_box/providers/providers.dart';
 import 'package:bett_box/state.dart';
@@ -774,6 +775,7 @@ class _OtherSettingViewState extends State<OtherSettingView>
     List<Widget> items = [
       const SmartAutoStopSection(),
       if (system.isAndroid) const DozeSuspendItem(),
+      if (system.isAndroid) const KeepAliveSection(),
       if (system.isAndroid) const QuickResponseItem(),
       if (system.isAndroid) const StoreFixItem(),
       const LoopbackProtectionItem(),
