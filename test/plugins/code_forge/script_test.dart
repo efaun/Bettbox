@@ -83,7 +83,7 @@ void main() {
         script:
             'const ruleOptionsEnable = { ai: true };\n'
             "const serviceConfigs = [{ name: 'AI', icon: 'ai.png' }];\n"
-            "const Compatible_With_Bettbox = { policyGroupOptions: ['AI'] };\n"
+            "const Compatible_With_Bettbox = { policyGroupOptions: ['AI'], frontGroups: ['选择组', '负载组', 42, ''] };\n"
             'function main(config) { return config }',
       ),
     );
@@ -92,6 +92,7 @@ void main() {
       'options': {'ai': true},
       'icons': {'AI': 'ai.png'},
       'policyGroupOptions': ['AI'],
+      'frontGroups': ['选择组', '负载组'],
     });
   });
 }

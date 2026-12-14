@@ -304,6 +304,15 @@ var __result = { options: __options, icons: __icons, policyGroupOptions: __group
 if (typeof Compatible_With_Bettbox !== 'undefined' && Compatible_With_Bettbox && Compatible_With_Bettbox.nodeRegions && typeof Compatible_With_Bettbox.nodeRegions === 'object') {
   __result.nodeRegions = Compatible_With_Bettbox.nodeRegions;
 }
+var __frontGroups = [];
+if (typeof Compatible_With_Bettbox !== 'undefined' && Compatible_With_Bettbox && Array.isArray(Compatible_With_Bettbox.frontGroups)) {
+  var __frontDeclared = Compatible_With_Bettbox.frontGroups;
+  for (var __k = 0; __k < __frontDeclared.length; __k++) {
+    var __front = __frontDeclared[__k];
+    if (typeof __front === 'string' && __front) __frontGroups.push(__front);
+  }
+}
+__result.frontGroups = __frontGroups;
 return JSON.stringify(__result);
 "#;
 

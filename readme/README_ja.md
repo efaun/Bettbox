@@ -205,6 +205,14 @@ const Compatible_With_Bettbox = {
 };
 ```
 
+管理モードでは、実行中の設定にあるポリシーグループがランディングノードの「前置プロキシ」に自動的に表示されます。設定を初めて適用する前にカスタムグループを表示するには、グループ名を明示的に宣言できます：
+
+```js
+Compatible_With_Bettbox.frontGroups = ['手動選択', '自動テスト', 'フォールバック', 'ロードバランス'];
+```
+
+`frontGroups` はグループ名だけを受け取り、`select`、`url-test`、`fallback`、`load-balance` などの種類を制限しません。
+
 </details>
 
 <br />
