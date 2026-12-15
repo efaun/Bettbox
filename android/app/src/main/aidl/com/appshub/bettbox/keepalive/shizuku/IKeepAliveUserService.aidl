@@ -10,7 +10,7 @@ interface IKeepAliveUserService {
         String recoveryAction
     );
 
-    boolean stopWatchdog(String packageName);
+    boolean stopWatchdog(String packageName, String reason);
 
     boolean isWatchdogRunning(String packageName);
 }

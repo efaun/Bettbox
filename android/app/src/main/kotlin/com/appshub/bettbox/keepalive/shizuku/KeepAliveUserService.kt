@@ -56,11 +56,14 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
         }.getOrDefault(false)
     }
 
-    override fun stopWatchdog(packageName: String): Boolean {
+    override fun stopWatchdog(packageName: String, reason: String): Boolean {
         return runCatching {
-            if (!isSafePackageName(packageName)) return false
+            if (!isSafePackageName(packageName) || !isSafeLogToken(reason)) return false
             val pids = watchdogPids(packageName)
-            Log.i(TAG, "Stopping watchdog for $packageName; pids=$pids")
+            Log.i(TAG, "Stopping watchdog for $packageName; reason=$reason; pids=$pids")
+            if (!appendLocalLog(packageName, "stop_requested reason=$reason")) {
+                Log.w(TAG, "Failed to persist watchdog stop reason=$reason")
+            }
             if (pids.isEmpty()) {
                 if (activePackageName == packageName) activePackageName = null
                 return true
@@ -90,7 +93,12 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
     override fun destroy() {
         Log.i(TAG, "Destroying UserService; activePackageName=$activePackageName")
         runCatching {
-            activePackageName?.let(::watchdogPids)?.forEach { Process.killProcess(it) }
+            activePackageName?.let { packageName ->
+                if (!appendLocalLog(packageName, "stop_requested reason=user_service_destroyed")) {
+                    Log.w(TAG, "Failed to persist watchdog destruction reason")
+                }
+                watchdogPids(packageName).forEach { Process.killProcess(it) }
+            }
         }
         System.exit(0)
     }
@@ -103,33 +111,66 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
         marker: String,
     ): String = listOf(
         "marker=${quote(marker)}",
+        "log_dir='/sdcard/Download/Bettbox'",
+        "log_file=\"\$log_dir/keepalive.log\"",
+        "max_log_bytes=$MAX_LOG_BYTES",
         "failures=0",
-        "log -t BettboxKeepAliveWatchdog ${quote("started for $packageName")}",
+        "log_event() {",
+        "  message=\"\$1\"",
+        "  log -t BettboxKeepAliveWatchdog \"\$message\"",
+        "  if ! mkdir -p \"\$log_dir\" 2>/dev/null; then log -t BettboxKeepAliveWatchdog 'file logging failed: mkdir'; return 0; fi",
+        "  if [ -f \"\$log_file\" ] && [ \"\$(wc -c < \"\$log_file\" 2>/dev/null || echo 0)\" -ge \"\$max_log_bytes\" ]; then",
+        "    mv -f \"\$log_file\" \"\$log_file.1\" 2>/dev/null || log -t BettboxKeepAliveWatchdog 'file logging failed: rotate'",
+        "  fi",
+        "  if ! printf '%s %s\\n' \"\$(date '+%Y-%m-%dT%H:%M:%S%z')\" \"\$message\" >> \"\$log_file\" 2>/dev/null; then log -t BettboxKeepAliveWatchdog 'file logging failed: append'; fi",
+        "}",
+        "log_event ${quote("watchdog_started package=$packageName service=$serviceClassName")}",
         "while true; do",
         "  permission=\$(dumpsys package ${quote(packageName)} 2>/dev/null | " +
             "grep -F 'moe.shizuku.manager.permission.API_V23: granted=true' || true)",
         "  case \"\$permission\" in *'granted=true'*) ;; *) " +
-            "log -t BettboxKeepAliveWatchdog 'permission revoked'; exit 0 ;; esac",
+            "log_event 'exit reason=permission_revoked'; exit 0 ;; esac",
         "  state=\$(content call --uri ${quote("content://$stateProviderAuthority")} " +
             "--method isCoreActive 2>/dev/null || true)",
         "  case \"\$state\" in *\"active=true\"*) ;; *) " +
-            "log -t BettboxKeepAliveWatchdog 'core inactive'; exit 0 ;; esac",
+            "log_event 'exit reason=core_inactive'; exit 0 ;; esac",
         "  services=\$(dumpsys activity services ${quote(packageName)} 2>/dev/null || true)",
         "  case \"\$services\" in",
-        "    *$serviceClassName*) failures=0 ;;",
+        "    *$serviceClassName*) failures=0; log_event 'check result=service_running' ;;",
         "    *)",
+        "      log_event 'check result=service_missing'",
+        "      log_event 'recovery requested'",
         "      am broadcast -n ${quote("$packageName/com.appshub.bettbox.keepalive.KeepAliveRecoveryReceiver")} " +
             "-a ${quote(recoveryAction)} >/dev/null 2>&1 || true",
         "      sleep 20",
         "      services=\$(dumpsys activity services ${quote(packageName)} 2>/dev/null || true)",
-        "      case \"\$services\" in *$serviceClassName*) failures=0 ;; *) failures=\$((failures + 1)) ;; esac",
+        "      case \"\$services\" in",
+        "        *$serviceClassName*) failures=0; log_event 'recovery result=service_running' ;;",
+        "        *) failures=\$((failures + 1)); log_event \"recovery result=service_missing failures=\$failures\" ;;",
+        "      esac",
         "      if [ \"\$failures\" -ge 3 ]; then " +
-            "log -t BettboxKeepAliveWatchdog 'recovery limit reached'; exit 0; fi",
+            "log_event 'exit reason=recovery_limit_reached'; exit 0; fi",
         "      ;;",
         "  esac",
         "  sleep 30",
         "done",
     ).joinToString("\n")
+
+    private fun appendLocalLog(packageName: String, event: String): Boolean {
+        val logDir = "/sdcard/Download/Bettbox"
+        val logFile = "$logDir/keepalive.log"
+        val script = listOf(
+            "mkdir -p ${quote(logDir)} 2>/dev/null || exit 1",
+            "if [ -f ${quote(logFile)} ] && [ \"\$(wc -c < ${quote(logFile)} 2>/dev/null || echo 0)\" -ge $MAX_LOG_BYTES ]; then " +
+                "mv -f ${quote(logFile)} ${quote("$logFile.1")} 2>/dev/null || exit 1; fi",
+            "printf '%s %s package=%s\\n' \"\$(date '+%Y-%m-%dT%H:%M:%S%z')\" ${quote(event)} ${quote(packageName)} >> ${quote(logFile)}",
+        ).joinToString(" && ")
+        return runCatching {
+            Runtime.getRuntime().exec(arrayOf("sh", "-c", script)).waitFor() == 0
+        }.onFailure {
+            Log.w(TAG, "Unable to append local watchdog log: ${it.message}")
+        }.getOrDefault(false)
+    }
 
     private fun watchdogPids(packageName: String): List<Int> {
         val marker = marker(packageName)
@@ -163,9 +204,13 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
     private fun isSafeAction(value: String) =
         value.matches(Regex("[A-Za-z0-9_.]+"))
 
+    private fun isSafeLogToken(value: String) =
+        value.matches(Regex("[A-Za-z0-9_]+"))
+
     private fun quote(value: String) = "'${value.replace("'", "'\\''")}'"
 
     private companion object {
+        const val MAX_LOG_BYTES = 262_144
         const val TAG = "KeepAliveUserService"
     }
 }

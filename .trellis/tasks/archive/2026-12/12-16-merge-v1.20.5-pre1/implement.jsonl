@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/backend/managed-front-groups.md", "reason": "托管前置组在元数据、编辑器和 Go dialer patch 之间的契约"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "跨 Dart/Rust/Go/Android 集成的边界与验证清单"}

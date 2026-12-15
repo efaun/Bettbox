@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/backend/managed-front-groups.md", "reason": "检查合并对 managed front group 契约及测试的影响"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "按跨层数据流执行最终兼容性复核"}

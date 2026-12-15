@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 3
-- **Last Active**: 2026-12-16
+- **Total Sessions**: 5
+- **Last Active**: 2026-12-18
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~110 | Active |
+| `journal-1.md` | ~156 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,8 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 5 | 2026-12-18 | 独立看门狗本地日志与设备验证 | `ded6e35e` | `custom/managed-front-groups` |
+| 4 | 2026-12-16 | 合并 v1.20.5-pre1 并验证托管覆写兼容性 | `3f3f4887`, `b962af82`, `13c7e7a8` | `custom/managed-front-groups` |
 | 3 | 2026-12-16 | Shizuku 看门狗与 Android CI 构建 | `50936400`, `3d10931e`, `cfb64cfa`, `30ea17b4`, `abe8e634` | `custom/managed-front-groups` |
 | 2 | 2026-12-15 | 无障碍与 Shizuku 保活及全平台 CI | `abe8e634`, `30ea17b4`, `cfb64cfa`, `3d10931e`, `42018c05` | `custom/managed-front-groups` |
 | 1 | 2026-12-15 | 方案 C 任意策略组与 Android 定制构建 | `728561ea`, `20030835`, `8f0fd0da`, `66a0c787` | `custom/managed-front-groups` |

@@ -15,7 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'managed_front_groups.dart';
 import 'nodes.dart';
 import 'overlay_status.dart';
-import 'scripts.dart';
+import 'script_options.dart';
 
 const _udpTransportTypes = {
   'wireguard',
@@ -220,6 +220,7 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
   late bool _autoConnect = _initial.autoConnect;
   late NodeBinding _managed = _initial.managed;
   late NodeBinding? _binding;
+  late final bool _scripted;
   bool _managedExpanded = false;
   bool _frontUdp = true;
   String? _udpFront;
@@ -237,7 +238,12 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
     super.initState();
     final profile = ref.read(currentProfileProvider);
     final managed = profile == null || profile.isManaged;
-    _binding = managed ? null : _initial.bindings[profile.id];
+    _scripted = !managed && globalState.nodesScripted(profile);
+    _binding = managed
+        ? null
+        : _scripted
+        ? (_initial.scriptEnable ? _initial.script : null)
+        : _initial.bindings[profile.id];
     unawaited(_loadManaged());
     unawaited(_syncFrontUdp());
     ref.listenManual(
@@ -365,7 +371,7 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
         orElse: () => node,
       );
       final bindings = {...latest.bindings};
-      if (profile != null && !profile.isManaged) {
+      if (profile != null && !profile.isManaged && !_scripted) {
         if (_binding case final binding?) {
           bindings[profile.id] = binding;
         } else {
@@ -376,6 +382,8 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
         role: _role,
         managedEnable: _managedEnable,
         managed: _managed,
+        scriptEnable: _scripted ? _binding != null : latest.scriptEnable,
+        script: _scripted ? _binding ?? latest.script : latest.script,
         bindings: bindings,
         autoConnect: _autoConnect,
       );
@@ -712,7 +720,9 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
     return [
       _buildSwitch(
         title: appLocalizations.injectNode,
-        subtitle: appLocalizations.injectNodeDesc,
+        subtitle: _scripted
+            ? appLocalizations.injectNodeGlobalDesc
+            : appLocalizations.injectNodeDesc,
         value: binding != null,
         onChanged: (value) => setState(() {
           _binding = value ? const NodeBinding() : null;

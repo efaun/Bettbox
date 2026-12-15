@@ -18,7 +18,7 @@ import rikka.shizuku.Shizuku
 import java.util.concurrent.CopyOnWriteArrayList
 
 internal object KeepAliveController {
-    private const val USER_SERVICE_VERSION = 4
+    private const val USER_SERVICE_VERSION = 5
     private const val SHIZUKU_API_PERMISSION_REQUEST = 6137
 
     private val context: Context
@@ -143,7 +143,7 @@ internal object KeepAliveController {
         }
         KeepAliveStateStore.setShizukuEnabled(enabled)
         if (!enabled) {
-            stopWatchdog()
+            stopWatchdog("shizuku_disabled")
             callback(true)
             return
         }
@@ -164,7 +164,7 @@ internal object KeepAliveController {
     fun onCoreStopped() {
         Log.i(TAG, "Core stopped; stopping watchdog")
         KeepAliveStateStore.setCoreActive(false)
-        stopWatchdog()
+        stopWatchdog("core_stopped")
     }
 
     private fun startWatchdog(callback: ((Boolean) -> Unit)? = null) {
@@ -207,7 +207,7 @@ internal object KeepAliveController {
     private fun startWatchdogForCurrentSession(): Boolean {
         return runCatching {
             if (!KeepAliveStateStore.isShizukuEnabled() || !KeepAliveStateStore.isCoreActive()) {
-                stopWatchdog()
+                stopWatchdog("state_inactive")
                 return true
             }
             val serviceClassName = KeepAliveStateStore.activeServiceClass() ?: run {
@@ -229,9 +229,9 @@ internal object KeepAliveController {
         }.getOrDefault(false)
     }
 
-    private fun stopWatchdog() {
+    private fun stopWatchdog(reason: String) {
         mainHandler.removeCallbacks(bindTimeout)
-        runCatching { userService?.stopWatchdog(context.packageName) }
+        runCatching { userService?.stopWatchdog(context.packageName, reason) }
         if (userServiceBound) {
             runCatching {
                 Shizuku.unbindUserService(userServiceArgs, userServiceConnection, true)

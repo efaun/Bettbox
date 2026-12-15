@@ -108,3 +108,49 @@ codegraph 已升到 v1.6.7 并全量重建索引（1,842 文件 / 40,546 节点�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 4: 合并 v1.20.5-pre1 并验证托管覆写兼容性
+<!-- trellis-session: v=2 fp=9dbc1b67ea904503 -->
+
+**Date**: 2026-12-16
+**Task**: 合并 v1.20.5-pre1 并验证托管覆写兼容性
+**Branch**: `custom/managed-front-groups`
+
+### Summary
+
+合并 upstream v1.20.5-pre1 到 custom/managed-front-groups；保留托管前置组、脚本节点和 KeepAlive 定制逻辑，修复 VPN 权限缺失时清理 KeepAlive 状态；记录 mise/WSL Android standard 构建、合并和测试避坑；ARM64 standard release 构建成功并确认 APK 保留 KeepAliveAccessibilityService；推送 origin 并触发 GitHub Actions 运行 49645511415。工作区中的 guize.txt、peizhi-bak 配置备份和 tuoguan.js 保留未提交。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3f3f4887` | ci: mirror Kotlin dependencies in included Gradle builds |
+| `b962af82` | Merge tag 'v1.20.5-pre1' into custom/managed-front-groups |
+| `13c7e7a8` | fix: stop keepalive after VPN permission loss |
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 5: 独立看门狗本地日志与设备验证
+<!-- trellis-session: v=2 fp=63ad6e735c7e0630 -->
+
+**Date**: 2026-12-18
+**Task**: 独立看门狗本地日志与设备验证
+**Branch**: `custom/managed-front-groups`
+
+### Summary
+
+实现 Shizuku 独立看门狗本地诊断日志、周期检查事件和有限轮转；本地签名 release 安装至主用户 com.bernie.bettbox。排查发现升级后旧 shell 看门狗因复用 marker 未替换，手动关闭/开启后新脚本启动，手机 Download/Bettbox/keepalive.log 中验证周期追加约 31 秒。主进程被杀后追加及轮转边界仍未实际测试。提交 ded6e35e。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ded6e35e` | feat: persist Shizuku watchdog diagnostics |
+
+### Status
+
+[OK] **Completed**
