@@ -82,3 +82,29 @@ codegraph 已升到 v1.6.7 并全量重建索引（1,842 文件 / 40,546 节点�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 3: Shizuku 看门狗与 Android CI 构建
+<!-- trellis-session: v=2 fp=3d133d43f8d5d864 -->
+
+**Date**: 2026-12-16
+**Task**: Shizuku 看门狗与 Android CI 构建
+**Branch**: `custom/managed-front-groups`
+
+### Summary
+
+完成并推送 Shizuku 看门狗与权限兼容性修复、UserService 版本更新、Android NDK/Clang 修复、Debug arm64 限制、bypassDomain null 兼容及 standard 构建相关更改；Android CI 运行 49618735365 尚在进行中。归档已完成的 Bootstrap Guidelines 任务。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `50936400` | 快照：测试2 |
+| `3d10931e` | ci: retry Android builds across Maven mirrors |
+| `cfb64cfa` | fix: annotate keep-alive callback types |
+| `30ea17b4` | fix: use automatic AIDL transaction ids |
+| `abe8e634` | feat: add Android keep-alive and restore full CI matrix |
+
+### Status
+
+[OK] **Completed**
