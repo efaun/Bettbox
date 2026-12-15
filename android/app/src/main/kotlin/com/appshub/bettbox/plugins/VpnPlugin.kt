@@ -677,6 +677,9 @@ data object VpnPlugin {
                     }
                 }
                 if (!shouldHandle) return false
+                // Missing VPN permission is terminal until the user grants it;
+                // do not let a stale Shizuku watchdog repeatedly restart it.
+                KeepAliveController.onCoreStopped()
                 val appPlugin = if (notifyOnFailure) GlobalState.getCurrentAppPlugin() else null
                 if (appPlugin != null) {
                     withContext(Dispatchers.Main) {
