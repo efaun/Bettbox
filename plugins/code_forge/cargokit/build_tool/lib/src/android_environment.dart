@@ -160,12 +160,26 @@ class AndroidEnvironment {
                 (entity) => path.basename(entity.path).startsWith('libclang.')));
     final sysrootPath =
         path.join(prebuiltPath, 'sysroot').replaceAll('\\', '/');
+    final clangResourceRoot = path.join(prebuiltPath, 'lib', 'clang');
+    final clangResourceDir = Directory(clangResourceRoot)
+        .listSync()
+        .whereType<Directory>()
+        .map((directory) => directory.path)
+        .firstWhere(
+          (directory) =>
+              File(path.join(directory, 'include', 'stdbool.h')).existsSync(),
+          orElse: () => throw Exception(
+            'Failed to find Clang resource headers in $clangResourceRoot',
+          ),
+        )
+        .replaceAll('\\', '/');
     final bindgenArgsKey =
         'BINDGEN_EXTRA_CLANG_ARGS_${target.rust.replaceAll('-', '_')}';
 
     return {
       if (libclangPath != null) 'LIBCLANG_PATH': libclangPath,
-      bindgenArgsKey: '"--sysroot=$sysrootPath" $targetArg',
+      bindgenArgsKey:
+          '"--sysroot=$sysrootPath" $targetArg "-resource-dir=$clangResourceDir"',
       arKey: arValue,
       ccKey: ccValue,
       cfFlagsKey: cFlagsValue,

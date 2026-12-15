@@ -108,7 +108,7 @@ abstract class AndroidVpnOptions with _$AndroidVpnOptions {
     required AccessControl? accessControl,
     required bool allowBypass,
     required bool systemProxy,
-    required List<String> bypassDomain,
+    @Default([]) List<String> bypassDomain,
     required String ipv4Address,
     required String ipv6Address,
     @Default([]) List<String> routeAddress,

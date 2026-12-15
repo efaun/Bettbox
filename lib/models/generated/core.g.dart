@@ -118,9 +118,11 @@ _AndroidVpnOptions _$AndroidVpnOptionsFromJson(Map<String, dynamic> json) =>
             ),
       allowBypass: json['allowBypass'] as bool,
       systemProxy: json['systemProxy'] as bool,
-      bypassDomain: (json['bypassDomain'] as List<dynamic>)
-          .map((e) => e as String)
-          .toList(),
+      bypassDomain:
+          (json['bypassDomain'] as List<dynamic>?)
+              ?.map((e) => e as String)
+              .toList() ??
+          const [],
       ipv4Address: json['ipv4Address'] as String,
       ipv6Address: json['ipv6Address'] as String,
       routeAddress:

@@ -19,6 +19,7 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
         return runCatching {
             if (!isSafePackageName(packageName) || !isSafeComponentName(serviceClassName)) return false
             if (!isSafeAuthority(stateProviderAuthority) || !isSafeAction(recoveryAction)) return false
+            Log.i(TAG, "Watchdog start requested for $packageName ($serviceClassName)")
             activePackageName = packageName
             if (isWatchdogRunning(packageName)) return true
 
@@ -36,13 +37,19 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
             val process = Runtime.getRuntime().exec(arrayOf("sh", "-c", command))
             val childPid = process.inputStream.bufferedReader().use { it.readText().trim() }
             process.waitFor()
+            Log.i(TAG, "Watchdog launcher pid=$childPid exit=${process.exitValue()}")
             if (childPid.toIntOrNull() == null) return false
 
             // The detached child writes its own PID after exec; give it a short startup window.
             repeat(10) {
-                if (isWatchdogRunning(packageName)) return true
+                val pids = watchdogPids(packageName)
+                if (pids.isNotEmpty()) {
+                    Log.i(TAG, "Watchdog process detected: $pids")
+                    return true
+                }
                 Thread.sleep(50)
             }
+            Log.e(TAG, "No detached watchdog process found after launch")
             false
         }.onFailure {
             Log.w(TAG, "Unable to start watchdog: ${it.message}")
@@ -53,6 +60,7 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
         return runCatching {
             if (!isSafePackageName(packageName)) return false
             val pids = watchdogPids(packageName)
+            Log.i(TAG, "Stopping watchdog for $packageName; pids=$pids")
             if (pids.isEmpty()) {
                 if (activePackageName == packageName) activePackageName = null
                 return true
@@ -80,6 +88,7 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
     }
 
     override fun destroy() {
+        Log.i(TAG, "Destroying UserService; activePackageName=$activePackageName")
         runCatching {
             activePackageName?.let(::watchdogPids)?.forEach { Process.killProcess(it) }
         }
@@ -95,12 +104,16 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
     ): String = listOf(
         "marker=${quote(marker)}",
         "failures=0",
+        "log -t BettboxKeepAliveWatchdog ${quote("started for $packageName")}",
         "while true; do",
-        "  permission=\$(pm check-permission moe.shizuku.manager.permission.API_V23 ${quote(packageName)} 2>/dev/null || true)",
-        "  case \"\$permission\" in granted) ;; *) exit 0 ;; esac",
+        "  permission=\$(dumpsys package ${quote(packageName)} 2>/dev/null | " +
+            "grep -F 'moe.shizuku.manager.permission.API_V23: granted=true' || true)",
+        "  case \"\$permission\" in *'granted=true'*) ;; *) " +
+            "log -t BettboxKeepAliveWatchdog 'permission revoked'; exit 0 ;; esac",
         "  state=\$(content call --uri ${quote("content://$stateProviderAuthority")} " +
             "--method isCoreActive 2>/dev/null || true)",
-        "  case \"\$state\" in *\"active=true\"*) ;; *) exit 0 ;; esac",
+        "  case \"\$state\" in *\"active=true\"*) ;; *) " +
+            "log -t BettboxKeepAliveWatchdog 'core inactive'; exit 0 ;; esac",
         "  services=\$(dumpsys activity services ${quote(packageName)} 2>/dev/null || true)",
         "  case \"\$services\" in",
         "    *$serviceClassName*) failures=0 ;;",
@@ -110,7 +123,8 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
         "      sleep 20",
         "      services=\$(dumpsys activity services ${quote(packageName)} 2>/dev/null || true)",
         "      case \"\$services\" in *$serviceClassName*) failures=0 ;; *) failures=\$((failures + 1)) ;; esac",
-        "      if [ \"\$failures\" -ge 3 ]; then exit 0; fi",
+        "      if [ \"\$failures\" -ge 3 ]; then " +
+            "log -t BettboxKeepAliveWatchdog 'recovery limit reached'; exit 0; fi",
         "      ;;",
         "  esac",
         "  sleep 30",

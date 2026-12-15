@@ -84,20 +84,6 @@ jobs:
             arch: amd64
             compatible: true
             standard: true
-          - platform: macos
-            os: macos-26
-            arch: arm64
-          - platform: macos
-            os: macos-26
-            arch: amd64
-          - platform: macos
-            os: macos-26
-            arch: arm64
-            standard: true
-          - platform: macos
-            os: macos-26
-            arch: amd64
-            standard: true
           - platform: linux
             os: ubuntu-22.04
             arch: amd64
@@ -527,7 +513,7 @@ jobs:
         if: matrix.platform == 'windows'
         shell: bash
         run: |
-          dart windows/packaging/exe/package_windows.dart --arch ${{ matrix.arch }} ${{ matrix.compatible == true && '--compatible' || '' }} ${{ matrix.standard == true && '--standard' || '' }} --env ${{ env.IS_STABLE == 'true' && 'stable' || 'pre' }}
+          dart windows/packaging/exe/package_windows.dart --arch ${{ matrix.arch }} ${{ matrix.compatible == true && '--compatible' || '' }} ${{ matrix.standard == true && '--standard' || '' }} ${{ matrix.arch == 'amd64' && '--portable' || '' }} --env ${{ env.IS_STABLE == 'true' && 'stable' || 'pre' }}
 
       - name: Find Installer Path
         if: matrix.platform == 'windows' && matrix.sign == true && env.SIGNPATH_API_TOKEN != ''
@@ -604,10 +590,10 @@ jobs:
           overwrite: true
 
       - name: Upload Windows Portable Artifact
-        if: matrix.platform == 'windows' && matrix.arch == 'amd64' && matrix.standard != true
+        if: matrix.platform == 'windows' && matrix.arch == 'amd64'
         uses: actions/upload-artifact@v7
         with:
-          name: Bettbox-${{ matrix.platform }}-${{ matrix.arch }}${{ matrix.compatible == true && '-compatible' || '' }}-portable
+          name: Bettbox-${{ matrix.platform }}-${{ matrix.arch }}${{ matrix.compatible == true && '-compatible' || '' }}${{ matrix.standard == true && '-standard' || '' }}-portable
           path: ./dist/*.zip
           archive: false
           overwrite: true

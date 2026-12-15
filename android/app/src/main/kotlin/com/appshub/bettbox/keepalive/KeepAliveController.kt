@@ -8,6 +8,7 @@ import android.content.ServiceConnection
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 import android.view.accessibility.AccessibilityManager
 import com.appshub.bettbox.BettboxApplication
 import com.appshub.bettbox.keepalive.accessibility.KeepAliveAccessibilityService
@@ -17,7 +18,7 @@ import rikka.shizuku.Shizuku
 import java.util.concurrent.CopyOnWriteArrayList
 
 internal object KeepAliveController {
-    private const val USER_SERVICE_VERSION = 1
+    private const val USER_SERVICE_VERSION = 4
     private const val SHIZUKU_API_PERMISSION_REQUEST = 6137
 
     private val context: Context
@@ -33,6 +34,7 @@ internal object KeepAliveController {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bindTimeout: Runnable = Runnable {
         if (isBindingUserService) {
+            Log.e(TAG, "Timed out binding Shizuku UserService")
             isBindingUserService = false
             if (userServiceBound) {
                 runCatching {
@@ -50,6 +52,7 @@ internal object KeepAliveController {
         )
             .daemon(true)
             .tag("bettbox-keepalive-v1")
+            .processNameSuffix("bettbox-keepalive")
             .debuggable(false)
             .version(USER_SERVICE_VERSION)
     }
@@ -60,10 +63,13 @@ internal object KeepAliveController {
             userService = IKeepAliveUserService.Stub.asInterface(binder)
             isBindingUserService = false
             userServiceBound = true
-            finishStartCallbacks(startWatchdogForCurrentSession())
+            val started = startWatchdogForCurrentSession()
+            Log.i(TAG, "Shizuku UserService connected; watchdog start=$started")
+            finishStartCallbacks(started)
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
+            Log.w(TAG, "Shizuku UserService disconnected")
             mainHandler.removeCallbacks(bindTimeout)
             userService = null
             isBindingUserService = false
@@ -150,11 +156,13 @@ internal object KeepAliveController {
     }
 
     fun onCoreStarted(serviceClassName: String) {
+        Log.i(TAG, "Core started: $serviceClassName")
         KeepAliveStateStore.setCoreActive(true, serviceClassName)
         if (KeepAliveStateStore.isShizukuEnabled()) startWatchdog()
     }
 
     fun onCoreStopped() {
+        Log.i(TAG, "Core stopped; stopping watchdog")
         KeepAliveStateStore.setCoreActive(false)
         stopWatchdog()
     }
@@ -183,6 +191,7 @@ internal object KeepAliveController {
             Shizuku.bindUserService(userServiceArgs, userServiceConnection)
             userServiceBound = true
         }.onFailure {
+            Log.e(TAG, "Shizuku bindUserService failed", it)
             mainHandler.removeCallbacks(bindTimeout)
             isBindingUserService = false
             finishStartCallbacks(false)
@@ -201,14 +210,22 @@ internal object KeepAliveController {
                 stopWatchdog()
                 return true
             }
-            val serviceClassName = KeepAliveStateStore.activeServiceClass() ?: return false
-            val service = userService ?: return false
-            service.startWatchdog(
+            val serviceClassName = KeepAliveStateStore.activeServiceClass() ?: run {
+                Log.e(TAG, "Cannot start watchdog: active service class is missing")
+                return false
+            }
+            val service = userService ?: run {
+                Log.e(TAG, "Cannot start watchdog: Shizuku UserService is not connected")
+                return false
+            }
+            val started = service.startWatchdog(
                 context.packageName,
                 serviceClassName,
                 "${context.packageName}.keepalive",
                 "${context.packageName}.action.KEEPALIVE_RECOVER",
             )
+            if (!started) Log.e(TAG, "Shizuku UserService rejected watchdog start")
+            started
         }.getOrDefault(false)
     }
 
@@ -234,4 +251,5 @@ internal object KeepAliveController {
 
     private const val MIN_SHIZUKU_API_VERSION = 12
     private const val USER_SERVICE_BIND_TIMEOUT_MS = 15_000L
+    private const val TAG = "KeepAliveController"
 }
