@@ -1,7 +1,7 @@
 package com.appshub.bettbox.keepalive.shizuku;
 
 interface IKeepAliveUserService {
-    void destroy() = 16777114;
+    void destroy();
 
     boolean startWatchdog(
         String packageName,
