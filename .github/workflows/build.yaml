@@ -186,7 +186,7 @@ jobs:
         run: |
           mkdir -p ~/.gradle/init.d
           cat > ~/.gradle/init.d/maven-mirror.gradle <<'EOF'
-          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def mirror = System.getenv('BETTBOX_MAVEN_MIRROR') ?: 'https://maven-central.storage-download.googleapis.com/maven2/'
           def redirect = { RepositoryHandler repositories ->
               repositories.withType(MavenArtifactRepository).configureEach { repo ->
                   def host = repo.url?.host
@@ -305,7 +305,45 @@ jobs:
         run: |
           flutter pub get
           dart run build_runner build
-          dart setup.dart ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ env.IS_STABLE == 'true' && '--env stable' || '' }} ${{ matrix.compatible == true && '--compatible' || '' }} ${{ matrix.standard == true && '--standard' || '' }}
+          setup_args=("${{ matrix.platform }}" "--arch" "${{ matrix.arch }}")
+          if [[ "${{ env.IS_STABLE }}" == "true" ]]; then
+            setup_args+=("--env" "stable")
+          fi
+          if [[ "${{ matrix.compatible }}" == "true" ]]; then
+            setup_args+=("--compatible")
+          fi
+          if [[ "${{ matrix.standard }}" == "true" ]]; then
+            setup_args+=("--standard")
+          fi
+
+          if [[ "${{ matrix.platform }}" != "android" ]]; then
+            dart setup.dart "${setup_args[@]}"
+            exit $?
+          fi
+
+          # Maven Central can return transient HTTP 429 responses when the
+          # Android matrix resolves Gradle/Kotlin artifacts concurrently. Try
+          # multiple independent Central endpoints and retry each before failing.
+          mirrors=(
+            "https://maven-central.storage-download.googleapis.com/maven2/"
+            "https://repo1.maven.org/maven2/"
+            "https://repo.maven.apache.org/maven2/"
+          )
+          max_attempts=3
+          for mirror in "${mirrors[@]}"; do
+            export BETTBOX_MAVEN_MIRROR="$mirror"
+            for attempt in $(seq 1 "$max_attempts"); do
+              echo "Android build attempt ${attempt}/${max_attempts} using ${BETTBOX_MAVEN_MIRROR}"
+              if dart setup.dart "${setup_args[@]}"; then
+                exit 0
+              fi
+              if [[ "$attempt" -lt "$max_attempts" ]]; then
+                sleep $((attempt * 20))
+              fi
+            done
+          done
+          echo "Android build failed after trying all Maven mirrors and retries."
+          exit 1
 
       - name: Install SignPath (Windows)
         if: matrix.platform == 'windows' && matrix.sign == true && env.SIGNPATH_API_TOKEN != ''
