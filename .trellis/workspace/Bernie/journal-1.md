@@ -56,3 +56,29 @@ codegraph 已升到 v1.6.7 并全量重建索引（1,842 文件 / 40,546 节点�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 2: 无障碍与 Shizuku 保活及全平台 CI
+<!-- trellis-session: v=2 fp=ecd7cb0b2a5c7055 -->
+
+**Date**: 2026-12-15
+**Task**: 无障碍与 Shizuku 保活及全平台 CI
+**Branch**: `custom/managed-front-groups`
+
+### Summary
+
+完成 Android 无障碍服务与 Shizuku UserService 看门狗实现，修复 AIDL 事务编号和 Kotlin 类型推断问题；恢复全平台 GitHub Actions 矩阵，增加 Android Maven 镜像切换与重试；通过 GitHub Actions 验证 Android 多数矩阵构建成功，并定位过 Maven Central 429 限流。Flutter 定向分析、Trellis 校验和 XML 检查通过；Android 本地构建受依赖网络限制。已归档无障碍调研与组合实现任务。工作区保留未跟踪 scripts/git-snapshot.fish，未纳入本轮。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `abe8e634` | feat: add Android keep-alive and restore full CI matrix |
+| `30ea17b4` | fix: use automatic AIDL transaction ids |
+| `cfb64cfa` | fix: annotate keep-alive callback types |
+| `3d10931e` | ci: retry Android builds across Maven mirrors |
+| `42018c05` | ci: 增加 Android Maven 镜像重试 |
+
+### Status
+
+[OK] **Completed**
