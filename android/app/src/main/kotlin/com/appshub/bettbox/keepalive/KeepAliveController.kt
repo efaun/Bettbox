@@ -31,7 +31,7 @@ internal object KeepAliveController {
     private var userServiceBound = false
     private val startCallbacks = CopyOnWriteArrayList<(Boolean) -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val bindTimeout = Runnable {
+    private val bindTimeout: Runnable = Runnable {
         if (isBindingUserService) {
             isBindingUserService = false
             if (userServiceBound) {
@@ -54,7 +54,7 @@ internal object KeepAliveController {
             .version(USER_SERVICE_VERSION)
     }
 
-    private val userServiceConnection = object : ServiceConnection {
+    private val userServiceConnection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             mainHandler.removeCallbacks(bindTimeout)
             userService = IKeepAliveUserService.Stub.asInterface(binder)
