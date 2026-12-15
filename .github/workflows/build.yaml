@@ -182,6 +182,18 @@ jobs:
               }
           }
           beforeSettings { settings ->
+              // Included builds such as Flutter's Gradle plugins can use the
+              // implicit Plugin Portal, whose Central redirects bypass the
+              // URL rewrite below. Resolve Central dependencies from the
+              // mirror first, while retaining Google and plugin-only artifacts.
+              settings.pluginManagement.repositories {
+                  maven {
+                      name = 'BettboxCentralMirror'
+                      url = mirror
+                  }
+                  google()
+                  gradlePluginPortal()
+              }
               redirect(settings.pluginManagement.repositories)
               redirect(settings.dependencyResolutionManagement.repositories)
           }
