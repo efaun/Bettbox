@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import com.appshub.bettbox.BettboxApplication
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -47,7 +46,6 @@ class KeepAlivePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "getStatus" -> result.success(KeepAliveController.status())
-            "openAccessibilitySettings" -> openAccessibilitySettings(result)
             "setShizukuEnabled" -> {
                 val enabled = call.argument<Boolean>("enabled")
                 if (enabled == null) {
@@ -100,20 +98,6 @@ class KeepAlivePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
                 permissionTimeout = null
                 result.error("shizuku_request_failed", it.message, null)
             }
-    }
-
-    private fun openAccessibilitySettings(result: MethodChannel.Result) {
-        val currentActivity = activity
-        if (currentActivity == null) {
-            result.success(false)
-            return
-        }
-        runCatching {
-            currentActivity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            true
-        }.onSuccess(result::success).onFailure {
-            result.error("accessibility_settings_failed", it.message, null)
-        }
     }
 
     private fun openShizuku(result: MethodChannel.Result) {

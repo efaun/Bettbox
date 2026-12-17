@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "跨 Native/Flutter 与看门狗数据流边界的实施指南"}
+{"file": ".trellis/spec/guides/environment-and-build-pitfalls.md", "reason": "mise/Flutter/Android Release 构建环境约束"}

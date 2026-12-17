@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="keep_alive_accessibility_label">Bettbox keep-alive</string>
-    <string name="keep_alive_accessibility_description">Keeps the Bettbox process more resilient while its VPN or proxy is running. This service does not read screen content or perform actions.</string>
-</resources>

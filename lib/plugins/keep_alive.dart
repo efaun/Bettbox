@@ -10,9 +10,6 @@ class KeepAliveBridge {
     return status?.map((key, value) => MapEntry(key.toString(), value)) ?? {};
   }
 
-  Future<bool> openAccessibilitySettings() async =>
-      await _channel.invokeMethod<bool>('openAccessibilitySettings') ?? false;
-
   Future<Map<String, Object?>> setShizukuEnabled(bool enabled) async {
     final result = await _channel.invokeMapMethod<Object?, Object?>(
       'setShizukuEnabled',

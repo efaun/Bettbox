@@ -12,10 +12,7 @@ class KeepAliveSection extends StatefulWidget {
 
 class _KeepAliveSectionState extends State<KeepAliveSection>
     with WidgetsBindingObserver {
-  static const _title = 'Android 后台保活';
-  static const _accessibilityHelp =
-      '启用后由 Android 系统绑定 Bettbox 服务；不读取屏幕内容或执行操作。请在系统无障碍设置中手动开启。';
-  static const _shizukuTitle = 'Shizuku 看门狗';
+  static const _title = 'Shizuku 看门狗';
   static const _shizukuHelp =
       '授权后仅在 Bettbox VPN/代理运行期间监测服务。需先启动 Shizuku；设备重启后可能需要重新启动服务。';
   static const _disabled = '未开启';
@@ -26,14 +23,12 @@ class _KeepAliveSectionState extends State<KeepAliveSection>
   static const _watchdogActiveLabel = '看门狗运行中';
   static const _watchdogStopped = '看门狗未运行';
   static const _openShizukuLabel = '打开 Shizuku';
-  static const _settingsError = '无法打开系统设置';
   static const _shizukuError = '无法启动 Shizuku 看门狗，请检查 Shizuku 状态和授权';
 
   final KeepAliveBridge _keepAlive = KeepAliveBridge();
   Map<String, Object?> _status = const {};
   bool _loading = true;
 
-  bool get _accessibilityEnabled => _status['accessibilityEnabled'] == true;
   bool get _shizukuEnabled => _status['shizukuEnabled'] == true;
   bool get _shizukuAvailable => _status['shizukuAvailable'] == true;
   bool get _shizukuSupported => _status['shizukuSupported'] == true;
@@ -77,19 +72,6 @@ class _KeepAliveSectionState extends State<KeepAliveSection>
     }
   }
 
-  Future<void> _openAccessibilitySettings() async {
-    try {
-      final opened = await _keepAlive.openAccessibilitySettings();
-      if (!opened && mounted) context.showSnackBar(_settingsError);
-    } catch (error) {
-      commonPrint.warn(
-        'Open accessibility settings failed: $error',
-        module: 'System',
-      );
-      if (mounted) context.showSnackBar(_settingsError);
-    }
-  }
-
   Future<void> _setShizukuEnabled(bool enabled) async {
     try {
       final result = await _keepAlive.setShizukuEnabled(enabled);
@@ -126,16 +108,6 @@ class _KeepAliveSectionState extends State<KeepAliveSection>
     return _watchdogRunning ? _watchdogActiveLabel : _watchdogStopped;
   }
 
-  Widget _divider(BuildContext context) => Divider(
-    height: 1,
-    thickness: 1,
-    color: context.colorScheme.outlineVariant.withValues(
-      alpha: context.colorScheme.brightness == Brightness.light ? 0.6 : 0.45,
-    ),
-    indent: 16,
-    endIndent: 16,
-  );
-
   @override
   Widget build(BuildContext context) {
     if (_loading) return const SizedBox.shrink();
@@ -145,15 +117,6 @@ class _KeepAliveSectionState extends State<KeepAliveSection>
       children: [
         ListItem.switchItem(
           title: const Text(_title),
-          subtitle: const Text(_accessibilityHelp),
-          delegate: SwitchDelegate(
-            value: _accessibilityEnabled,
-            onChanged: (_) => _openAccessibilitySettings(),
-          ),
-        ),
-        _divider(context),
-        ListItem.switchItem(
-          title: const Text(_shizukuTitle),
           subtitle: Text('$_shizukuHelp\n$_shizukuStatus'),
           delegate: SwitchDelegate(
             value: _shizukuEnabled,

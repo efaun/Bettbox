@@ -1,6 +1,5 @@
 package com.appshub.bettbox.keepalive
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -9,9 +8,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
-import android.view.accessibility.AccessibilityManager
 import com.appshub.bettbox.BettboxApplication
-import com.appshub.bettbox.keepalive.accessibility.KeepAliveAccessibilityService
 import com.appshub.bettbox.keepalive.shizuku.IKeepAliveUserService
 import com.appshub.bettbox.keepalive.shizuku.KeepAliveUserService
 import rikka.shizuku.Shizuku
@@ -102,15 +99,6 @@ internal object KeepAliveController {
     }
 
     fun status(): Map<String, Any> {
-        val accessibilityEnabled = runCatching {
-            val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-            manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-                .any { info ->
-                    info.resolveInfo.serviceInfo.packageName == context.packageName &&
-                        info.resolveInfo.serviceInfo.name == KeepAliveAccessibilityService::class.java.name
-                }
-        }.getOrDefault(false)
-
         val shizukuAvailable = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         val shizukuVersion = if (shizukuAvailable) {
             runCatching { Shizuku.getVersion() }.getOrDefault(0)
@@ -125,7 +113,6 @@ internal object KeepAliveController {
         }.getOrDefault(false)
 
         return mapOf(
-            "accessibilityEnabled" to accessibilityEnabled,
             "shizukuAvailable" to shizukuAvailable,
             "shizukuVersion" to shizukuVersion,
             "shizukuSupported" to (shizukuVersion >= MIN_SHIZUKU_API_VERSION),
