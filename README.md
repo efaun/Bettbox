@@ -160,10 +160,32 @@ yay -S bettbox-compatible-bin   # 或 paru -S bettbox-compatible-bin
 
 ### 本地构建 Android APP
 
-本地编译 Android APP 时，需设置定制包名环境变量：
+本地编译 Android Release/Debug APP 时，始终使用 Standard 版本（内核 `--standard`，Flutter `APP_STANDARD=true`），并且只编译 `arm64-v8a`；本地构建使用定制包名 `com.bernie.bettbox`。
+
+Release（ARM64 Standard）：
 
 ```bash
-BETTBOX_ANDROID_APPLICATION_ID=com.bernie.bettbox mise exec -- ./android/gradlew -p android :app:assembleRelease
+mise exec -- dart setup.dart android --arch arm64 --standard --out core-only
+BETTBOX_ANDROID_APPLICATION_ID=com.bernie.bettbox mise exec -- flutter build apk \
+  --release --split-per-abi --target-platform=android-arm64 \
+  --dart-define=APP_STANDARD=true
+```
+
+Debug（ARM64 Standard，先构建 Standard 内核）：
+
+```bash
+mise exec -- dart setup.dart android --arch arm64 --standard --out core-only
+BETTBOX_ANDROID_APPLICATION_ID=com.bernie.bettbox mise exec -- flutter build apk \
+  --debug --split-per-abi --target-platform=android-arm64 \
+  --dart-define=APP_STANDARD=true
+```
+
+仅安装到 Android 用户 0（主用户），不要安装到其他用户：
+
+```bash
+mise exec -- adb -s <设备序列号> push <apk路径> /data/local/tmp/bettbox.apk
+mise exec -- adb -s <设备序列号> shell pm install -r --user 0 /data/local/tmp/bettbox.apk
+mise exec -- adb -s <设备序列号> shell rm /data/local/tmp/bettbox.apk
 ```
 
 <details>

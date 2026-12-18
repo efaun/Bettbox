@@ -12,12 +12,21 @@
 
 ## Android Standard Build
 
-`setup.dart` reads `ANDROID_NDK` directly to locate the NDK compiler. Having an
-Android SDK installed is not sufficient if this variable is absent. With the
-current mise Android SDK installation, build the ARM64 Standard variant with:
+Local Android Release and Debug app builds must always use the Standard
+variant; never build or install the non-standard variant locally. Standard
+requires both:
+
+- Go core built with `setup.dart --standard` (`with_gvisor`, enabling EasyTier,
+  Tailscale, ZeroTier, fake-tcp and gVisor)
+- Flutter compiled with `--dart-define=APP_STANDARD=true`
+
+Local device builds target only `arm64-v8a` (`--arch arm64`). `setup.dart` reads
+`ANDROID_NDK` directly to locate the NDK compiler. Having an Android SDK
+installed is not sufficient if this variable is absent. With the current mise
+Android SDK installation, build the ARM64 Standard variant with:
 
 ```sh
-mise exec -- sh -c 'export ANDROID_NDK=/home/bernie/.local/share/mise/installs/android-sdk/23.0/ndk/28.2.13676358; export PATH="$HOME/.pub-cache/bin:$PATH"; dart setup.dart android --arch arm64 --standard'
+BETTBOX_ANDROID_APPLICATION_ID=com.bernie.bettbox mise exec -- sh -c 'export ANDROID_NDK=/home/bernie/.local/share/mise/installs/android-sdk/23.0/ndk/28.2.13676358; export PATH="$HOME/.pub-cache/bin:$PATH"; dart setup.dart android --arch arm64 --standard'
 ```
 
 Update the NDK path if the mise-managed SDK or installed NDK version changes.
@@ -37,38 +46,78 @@ unzip -p build/app/outputs/flutter-apk/app-arm64-v8a-release.apk classes.dex \
 The generic form is:
 
 ```sh
-mise exec -- sh -c 'export ANDROID_NDK=<mise-android-sdk>/ndk/<installed-version>; export PATH="$HOME/.pub-cache/bin:$PATH"; dart setup.dart android --arch arm64 --standard'
+BETTBOX_ANDROID_APPLICATION_ID=com.bernie.bettbox mise exec -- sh -c 'export ANDROID_NDK=<mise-android-sdk>/ndk/<installed-version>; export PATH="$HOME/.pub-cache/bin:$PATH"; dart setup.dart android --arch arm64 --standard'
 ```
 
 After builds or tests that resolve Flutter dependencies, check `git status` for
 an incidental `pubspec.lock` change before treating it as a source edit. Keep or
 revert that change according to the task's dependency-update scope.
 
-## Android Release APK and Incremental Builds
+## Android Release/Debug APK and Incremental Builds
 
-For a local Release APK, prefer Flutter's build command over invoking the
-Gradle `assembleRelease` task directly. Flutter reads the app version from
+Local Release and Debug app builds must always use the Standard variant and
+build only the `arm64-v8a` ABI. Build the Standard core once before packaging
+(`--out core-only` builds `libclash/android/arm64-v8a/libmeta.so` and writes
+`libclash/.tags/android-arm64-v8a`), then pass `APP_STANDARD=true` to Flutter so
+the Dart feature flags match the Standard core. `dart setup.dart android --arch
+arm64 --standard` runs the core build and Flutter packaging together; when
+using Flutter's build command directly, use the two steps below and do not invoke
+the Gradle `assembleRelease` task directly. Flutter reads the app version from
 `pubspec.yaml`; `android/local.properties` may retain stale
 `flutter.versionName` / `flutter.versionCode` values and cause a direct Gradle
-build to package an older version. When an exact version is required, pass the
-current `pubspec.yaml` values explicitly. For an ARM64 phone, build only the
-needed ABI and split APKs:
+build to package an older version. `--split-per-abi` is required to keep the APK
+arm64-v8a-only; without it Flutter emits a fat APK containing multiple ABIs.
+
+Release (ARM64 Standard):
 
 ```sh
+mise exec -- dart setup.dart android --arch arm64 --standard --out core-only
 BETTBOX_ANDROID_APPLICATION_ID=com.bernie.bettbox mise exec -- flutter build apk \
   --release \
-  --target-platform=android-arm64 \
   --split-per-abi \
-  --build-name=1.20.5 \
-  --build-number=2026121801
+  --target-platform=android-arm64 \
+  --dart-define=APP_STANDARD=true
 ```
 
-Replace the example build name and number with the current `pubspec.yaml`
-version. The ARM64 split is
-`build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`; verify its package,
-version, ABI and signing certificate before installing it. Without
-`--split-per-abi`, Flutter emits a fat APK containing the selected target
-ABIs.
+Debug (ARM64 Standard):
+
+```sh
+mise exec -- dart setup.dart android --arch arm64 --standard --out core-only
+BETTBOX_ANDROID_APPLICATION_ID=com.bernie.bettbox mise exec -- flutter build apk \
+  --debug \
+  --split-per-abi \
+  --target-platform=android-arm64 \
+  --dart-define=APP_STANDARD=true
+```
+
+The Release APK is
+`build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (Debug:
+`app-arm64-v8a-debug.apk`). Verify Standard and ARM64 before installing:
+`libclash/.tags/android-arm64-v8a` must be `with_gvisor`; `aapt dump badging`
+must report `package: name='com.bernie.bettbox'`, the expected version, and
+`native-code: 'arm64-v8a'`; `apksigner verify --print-certs` must match the
+device's existing custom-package signing certificate.
+
+### Install only to Android user 0
+
+Install the APK only to the primary Android user (user 0). Do not use a plain
+`adb install` or `mobile-mcp` install blindly: this device also has Secure
+Folder user 150, and an unscoped install can target or leave the package on the
+wrong user. Push the APK and call Package Manager with `--user 0`:
+
+```sh
+mise exec -- adb -s <device-serial> push <apk-path> /data/local/tmp/bettbox.apk
+mise exec -- adb -s <device-serial> shell pm install -r --user 0 /data/local/tmp/bettbox.apk
+mise exec -- adb -s <device-serial> shell rm /data/local/tmp/bettbox.apk
+```
+
+After installing, verify `pm path --user 0 com.bernie.bettbox` and that
+`dumpsys package com.bernie.bettbox` shows `User 0: ... installed=true` with the
+expected `versionCode`; do not uninstall or clear data of other users such as
+user 150. `pm install -r --user 0` preserves existing user-0 data only when the
+package was already installed for user 0. If the package shows
+`installed=false` / `dataDir=null` for user 0, the `-r` install becomes a fresh
+empty install — stop and confirm with the user before proceeding.
 
 Keep incremental build and dependency caches between builds: do not run
 `flutter clean`, `gradlew clean`, or delete `build/` unless a clean rebuild is
