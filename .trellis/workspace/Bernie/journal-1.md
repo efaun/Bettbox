@@ -154,3 +154,42 @@ codegraph 已升到 v1.6.7 并全量重建索引（1,842 文件 / 40,546 节点�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 6: 合并上游 v1.20.5 并构建安装定制 Release APK
+<!-- trellis-session: v=2 fp=257b834fb2d4d76b -->
+
+**Date**: 2026-12-19
+**Task**: 合并上游 v1.20.5 并构建安装定制 Release APK
+**Branch**: `custom/managed-front-groups`
+
+### Summary
+
+将 upstream/main 最新提交 1424c808 (Release v1.20.5) 合并到 custom/managed-front-groups，解决 core/Mihomo 与 Flutter 冲突，替换失效本地化键并运行 dart analyze 与 Go 定向测试。构建 com.bernie.bettbox 定制 Release APK（1.20.5+2026121801，arm64），校验签名后更新安装到 Samsung S22 Ultra 并启动验证。补充 Android Release 构建与增量缓存指南到 Trellis 文档及 README，归档 3 个已完成任务。
+
+### Main Changes
+
+- 合并 upstream/main 1424c808 到 custom/managed-front-groups
+- 解决冲突并修正 smartGroupType 本地化键引用
+- 补充 Android Release 构建与增量缓存的 Trellis/README 文档
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e67a33aa` | Merge remote-tracking branch 'upstream/main' into HEAD |
+| `f586456d` | Add Android release build guidance |
+
+### Testing
+
+- [OK] mise exec -- dart analyze（通过，仅有既有冗余导入提示）
+- [OK] Go 定向测试：common/net、tunnel、listener/sing 等通过；全量测试存在已知环境/断言失败
+- [OK] APK 核验：包名 com.bernie.bettbox、versionCode 2026121801、arm64-v8a、签名 SHA-256 592a378d... 与设备一致；安装启动成功
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 若需继续增量构建，避免清理 Flutter/Gradle/Cargo/Pub 缓存；网络不稳时确保依赖已缓存
