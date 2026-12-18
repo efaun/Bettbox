@@ -158,6 +158,14 @@ yay -S bettbox-compatible-bin   # 或 paru -S bettbox-compatible-bin
 
 ## 开发者指南
 
+### 本地构建 Android APP
+
+本地编译 Android APP 时，需设置定制包名环境变量：
+
+```bash
+BETTBOX_ANDROID_APPLICATION_ID=com.bernie.bettbox mise exec -- ./android/gradlew -p android :app:assembleRelease
+```
+
 <details>
 <summary><strong>从源码构建（以 Windows 为例）</strong></summary>
 <br />
