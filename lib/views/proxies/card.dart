@@ -374,7 +374,7 @@ class ProxyCard extends StatelessWidget {
                 child: _ProxyMarkIcon(
                   isComputedMatch
                       ? Icons.lock_outline
-                      : Icons.auto_awesome_rounded,
+                      : Icons.auto_fix_high_outlined,
                 ),
               ),
           ],

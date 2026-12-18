@@ -93,6 +93,9 @@ abstract class CoreState with _$CoreState {
     @JsonKey(name: 'delay-history') @Default(false) bool delayHistory,
     @JsonKey(name: 'smart-pick') @Default(false) bool smartPick,
     @JsonKey(name: 'smart-network') @Default(false) bool smartNetwork,
+    @JsonKey(name: 'smart-sensitivity')
+    @Default(SmartSensitivity.balanced)
+    SmartSensitivity smartSensitivity,
     @JsonKey(name: 'network-key') @Default('') String networkKey,
   }) = _CoreState;
 
@@ -108,7 +111,7 @@ abstract class AndroidVpnOptions with _$AndroidVpnOptions {
     required AccessControl? accessControl,
     required bool allowBypass,
     required bool systemProxy,
-    @Default([]) List<String> bypassDomain,
+    required List<String> bypassDomain,
     required String ipv4Address,
     required String ipv6Address,
     @Default([]) List<String> routeAddress,

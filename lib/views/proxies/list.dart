@@ -560,7 +560,7 @@ class _GroupHeader extends ConsumerWidget {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          appLocalizations.smartGroupType,
+                          appLocalizations.intelligentSelected,
                           style: labelLightStyle?.copyWith(color: primaryColor),
                         ),
                       ] else
