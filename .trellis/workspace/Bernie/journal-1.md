@@ -193,3 +193,26 @@ codegraph 已升到 v1.6.7 并全量重建索引（1,842 文件 / 40,546 节点�
 ### Next Steps
 
 - 若需继续增量构建，避免清理 Flutter/Gradle/Cargo/Pub 缓存；网络不稳时确保依赖已缓存
+
+
+## Session 7: 修复看门狗恢复与 Shizuku+ 兼容性
+<!-- trellis-session: v=2 fp=e14ae5e7318ebf29 -->
+
+**Date**: 2026-12-21
+**Task**: 修复看门狗恢复与 Shizuku+ 兼容性
+
+### Summary
+
+修复 Shizuku 看门狗恢复逻辑与 Shizuku+ 兼容性：移除固定 UID 门禁，改为 API>=12、Binder 与授权检查；增加三态状态查询、会话/停止意图持久化、受保护 START 恢复、脚本与 UserService 版本联动替换及历史退出诊断。13 项回归测试通过，ARM64 Standard Debug/Release 构建成功，Release APK 已校验签名并覆盖安装 user 0。按 Finish work 规则把[REDACTED]记入任务文档与 .trellis/spec/backend/quality-guidelines.md，并确认后续 Finish work 必做该步骤。真机进程被杀恢复与全量 Lint 仍待处理（Lint 受插件测试依赖缓存缺失阻塞）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `eb855a73` | 已合并最新代码，等待保活日志 |
+| `157d559a` | 准备调整看门狗方案。 |
+| `7a9adf20` | 修复看门狗恢复与 Shizuku+ 兼容性 |
+
+### Status
+
+[OK] **Completed**

@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 6
-- **Last Active**: 2026-12-19
+- **Total Sessions**: 7
+- **Last Active**: 2026-12-21
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~195 | Active |
+| `journal-1.md` | ~218 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 7 | 2026-12-21 | 修复看门狗恢复与 Shizuku+ 兼容性 | `eb855a73`, `157d559a`, `7a9adf20` | `-` |
 | 6 | 2026-12-19 | 合并上游 v1.20.5 并构建安装定制 Release APK | `e67a33aa`, `f586456d` | `custom/managed-front-groups` |
 | 5 | 2026-12-18 | 独立看门狗本地日志与设备验证 | `ded6e35e` | `custom/managed-front-groups` |
 | 4 | 2026-12-16 | 合并 v1.20.5-pre1 并验证托管覆写兼容性 | `3f3f4887`, `b962af82`, `13c7e7a8` | `custom/managed-front-groups` |
