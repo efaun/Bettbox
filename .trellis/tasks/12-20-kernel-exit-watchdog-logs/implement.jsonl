@@ -1,0 +1,2 @@
+{"file":".trellis/spec/guides/environment-and-build-pitfalls.md","reason":"WSL and mise build/test constraints; preserve caches and package identity"}
+{"file":".trellis/tasks/12-20-kernel-exit-watchdog-logs/design.md","reason":"Tri-state query, intentional-stop safety, guarded START recovery and evidence boundaries"}
