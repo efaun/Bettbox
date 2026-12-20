@@ -248,7 +248,12 @@ data object VpnPlugin {
         emptyMap()
     }
 
-    fun handleStart(options: VpnOptions): Boolean {
+    @Volatile
+    private var startSessionId: String? = null
+
+    fun handleStart(options: VpnOptions, recoverySession: String? = null): Boolean {
+        if (recoverySession == null && getStatus()) return true
+        startSessionId = KeepAliveController.onStartRequested(recoverySession) ?: return false
         onUpdateNetwork()
         if (options.enable != this.options?.enable) {
             this.bettBoxService = null
@@ -577,6 +582,8 @@ data object VpnPlugin {
     }
 
     private fun handleStartService() {
+        val sessionId = startSessionId ?: return
+        if (!com.appshub.bettbox.keepalive.KeepAliveStateStore.isStartExpected(sessionId)) return
         if (GlobalState.isCurrentlyStopping()) {
             android.util.Log.w("VpnPlugin", "VPN is in stopping state, delay start request")
             scope.launch {
@@ -602,6 +609,9 @@ data object VpnPlugin {
                 val currentOptions = options
                 var wasSmartStopped = false
                 val startAllowed = GlobalState.runLock.withLock {
+                    if (!com.appshub.bettbox.keepalive.KeepAliveStateStore.isStartExpected(sessionId)) {
+                        return@withLock false
+                    }
                     if (GlobalState.currentRunState == RunState.START) {
                         android.util.Log.d("VpnPlugin", "Service already running, refreshing notification")
                         scope.launch { startForeground() }
@@ -626,6 +636,7 @@ data object VpnPlugin {
                     currentOptions,
                     retry = true,
                     notifyOnFailure = true,
+                    sessionId = sessionId,
                 )
                 if (!started) return@launch
                 requestSmartAutoStopCheck()
@@ -643,7 +654,10 @@ data object VpnPlugin {
         currentOptions: VpnOptions,
         retry: Boolean,
         notifyOnFailure: Boolean,
+        sessionId: String? = startSessionId,
     ): Boolean {
+        if (sessionId == null) return false
+        if (!com.appshub.bettbox.keepalive.KeepAliveStateStore.isStartExpected(sessionId)) return false
         resumeCore()
         var fd: Int? = 0
         try {
@@ -679,7 +693,8 @@ data object VpnPlugin {
                 if (!shouldHandle) return false
                 // Missing VPN permission is terminal until the user grants it;
                 // do not let a stale Shizuku watchdog repeatedly restart it.
-                KeepAliveController.onCoreStopped()
+                KeepAliveController.onCoreStopped("vpn_permission_revoked")
+                val permissionSession = com.appshub.bettbox.keepalive.KeepAliveStateStore.snapshot().id
                 val appPlugin = if (notifyOnFailure) GlobalState.getCurrentAppPlugin() else null
                 if (appPlugin != null) {
                     withContext(Dispatchers.Main) {
@@ -687,7 +702,14 @@ data object VpnPlugin {
                             val granted = runCatching {
                                 android.net.VpnService.prepare(BettboxApplication.getAppContext())
                             }.getOrNull() == null
-                            if (granted) handleStartService() else ServicePlugin.notifyVpnStartFailed()
+                            if (granted) {
+                                val resumed = com.appshub.bettbox.keepalive.KeepAliveStateStore
+                                    .resumeAfterVpnPermission(permissionSession)
+                                if (resumed != null) {
+                                    startSessionId = resumed
+                                    handleStartService()
+                                }
+                            } else ServicePlugin.notifyVpnStartFailed()
                         }
                     }
                     return false
@@ -722,7 +744,8 @@ data object VpnPlugin {
         }
 
         val canStart = GlobalState.runLock.withLock {
-            if (GlobalState.currentRunState != RunState.START) {
+            if (GlobalState.currentRunState != RunState.START ||
+                !com.appshub.bettbox.keepalive.KeepAliveStateStore.isStartExpected(sessionId)) {
                 bettBoxService?.stop()
                 false
             } else true
@@ -763,10 +786,14 @@ data object VpnPlugin {
         }
         onUpdateNetwork()
         if (started) {
-            KeepAliveController.onCoreStarted(
+            if (!KeepAliveController.onCoreStarted(
                 if (currentOptions.enable) BettboxVpnService::class.java.name
-                else BettboxService::class.java.name
-            )
+                else BettboxService::class.java.name,
+                sessionId,
+            )) {
+                Core.stopTun()
+                return false
+            }
         }
         if (started) ServicePlugin.notifyRunStateChanged(RunState.START)
         return started
@@ -826,8 +853,8 @@ data object VpnPlugin {
         ""
     }
 
-    fun handleStop(force: Boolean = false) {
-        KeepAliveController.onCoreStopped()
+    fun handleStop(force: Boolean = false, reason: String? = "explicit_stop") {
+        if (reason != null) KeepAliveController.onCoreStopped(reason)
         val serviceRef: BaseServiceInterface?
         val wasBound: Boolean
         val shouldForceStop: Boolean
@@ -896,7 +923,7 @@ data object VpnPlugin {
             GlobalState.updateRunState(RunState.STOP)
             GlobalState.isSmartStopped = true
         }
-        KeepAliveController.onCoreStopped()
+        KeepAliveController.onCoreStopped("smart_suspended")
         stopSpeedTicker()
         suspendModule?.uninstall()
         suspendModule = null
@@ -917,6 +944,7 @@ data object VpnPlugin {
         scope.launch {
             val startAllowed = GlobalState.runLock.withLock {
                 if (GlobalState.currentRunState == RunState.START) return@withLock false
+                startSessionId = KeepAliveController.onStartRequested() ?: return@withLock false
                 GlobalState.isSmartStopped = false
                 this@VpnPlugin.options = options
 

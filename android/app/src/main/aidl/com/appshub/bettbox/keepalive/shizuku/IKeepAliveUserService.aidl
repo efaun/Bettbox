@@ -7,7 +7,9 @@ interface IKeepAliveUserService {
         String packageName,
         String serviceClassName,
         String stateProviderAuthority,
-        String recoveryAction
+        String sessionId,
+        long sessionStartedAt,
+        int userId
     );
 
     boolean stopWatchdog(String packageName, String reason);

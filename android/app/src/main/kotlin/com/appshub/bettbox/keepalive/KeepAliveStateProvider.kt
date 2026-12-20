@@ -17,8 +17,11 @@ class KeepAliveStateProvider : ContentProvider() {
         }
         if (method != METHOD_IS_CORE_ACTIVE) return null
 
+        val state = KeepAliveStateStore.snapshot(appContext)
         return Bundle().apply {
-            putBoolean("active", KeepAliveStateStore.isWatchdogExpected())
+            putBoolean("active", state.enabled && state.desiredRunning)
+            putString("session", state.id)
+            putString("stop_reason", state.stopReason)
         }
     }
 

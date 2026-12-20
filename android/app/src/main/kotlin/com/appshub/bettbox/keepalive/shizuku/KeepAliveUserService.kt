@@ -5,32 +5,37 @@ import android.util.Log
 import android.content.Context
 import java.io.File
 
-/** Runs with Shizuku's shell/root identity. Only this isolated class may execute shell commands. */
+/** Shizuku-owned command boundary; no separate privilege escalation is used. */
 class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepAliveUserService.Stub() {
     @Volatile
     private var activePackageName: String? = null
 
+    @Synchronized
     override fun startWatchdog(
         packageName: String,
         serviceClassName: String,
         stateProviderAuthority: String,
-        recoveryAction: String,
+        sessionId: String,
+        sessionStartedAt: Long,
+        userId: Int,
     ): Boolean {
         return runCatching {
             if (!isSafePackageName(packageName) || !isSafeComponentName(serviceClassName)) return false
-            if (!isSafeAuthority(stateProviderAuthority) || !isSafeAction(recoveryAction)) return false
+            if (!isSafeAuthority(stateProviderAuthority)) return false
+            if (!sessionId.matches(Regex("[A-Za-z0-9_-]{1,80}")) || sessionStartedAt <= 0 || userId !in 0..9999) return false
             Log.i(TAG, "Watchdog start requested for $packageName ($serviceClassName)")
             activePackageName = packageName
-            if (isWatchdogRunning(packageName)) return true
-
-            val marker = marker(packageName)
-
-            val script = buildWatchdogScript(
+            val marker = WatchdogScript.marker(packageName, sessionId)
+            if (watchdogPids(packageName).any { processMatches(it, marker, exact = true) }) return true
+            if (watchdogPids(packageName).isNotEmpty() && !stopWatchdog(packageName, "script_or_session_replaced")) return false
+            activePackageName = packageName
+            val script = WatchdogScript.build(
                 packageName = packageName,
                 serviceClassName = serviceClassName,
-                stateProviderAuthority = stateProviderAuthority,
-                recoveryAction = recoveryAction,
-                marker = marker,
+                authority = stateProviderAuthority,
+                sessionId = sessionId,
+                startedAt = sessionStartedAt,
+                userId = userId,
             )
             val command = "nohup setsid sh -c ${quote(script)} ${quote(marker)} " +
                 ">/dev/null 2>&1 </dev/null & echo \$!"
@@ -56,6 +61,7 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
         }.getOrDefault(false)
     }
 
+    @Synchronized
     override fun stopWatchdog(packageName: String, reason: String): Boolean {
         return runCatching {
             if (!isSafePackageName(packageName) || !isSafeLogToken(reason)) return false
@@ -103,82 +109,6 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
         System.exit(0)
     }
 
-    private fun buildWatchdogScript(
-        packageName: String,
-        serviceClassName: String,
-        stateProviderAuthority: String,
-        recoveryAction: String,
-        marker: String,
-    ): String = listOf(
-        "marker=${quote(marker)}",
-        "log_dir='/sdcard/Download/Bettbox'",
-        "log_file=\"\$log_dir/keepalive.log\"",
-        "max_log_bytes=$MAX_LOG_BYTES",
-        "failures=0",
-        "log_event() {",
-        "  message=\"\$1\"",
-        "  log -t BettboxKeepAliveWatchdog \"\$message\"",
-        "  if ! mkdir -p \"\$log_dir\" 2>/dev/null; then log -t BettboxKeepAliveWatchdog 'file logging failed: mkdir'; return 0; fi",
-        "  if [ -f \"\$log_file\" ] && [ \"\$(wc -c < \"\$log_file\" 2>/dev/null || echo 0)\" -ge \"\$max_log_bytes\" ]; then",
-        "    mv -f \"\$log_file\" \"\$log_file.1\" 2>/dev/null || log -t BettboxKeepAliveWatchdog 'file logging failed: rotate'",
-        "  fi",
-        "  if ! printf '%s %s\\n' \"\$(date '+%Y-%m-%dT%H:%M:%S%z')\" \"\$message\" >> \"\$log_file\" 2>/dev/null; then log -t BettboxKeepAliveWatchdog 'file logging failed: append'; fi",
-        "}",
-        "log_event ${quote("watchdog_started package=$packageName service=$serviceClassName")}",
-        "while true; do",
-        "  permission=\$(dumpsys package ${quote(packageName)} 2>/dev/null | " +
-            "grep -F 'moe.shizuku.manager.permission.API_V23: granted=true' || true)",
-        "  case \"\$permission\" in *'granted=true'*) ;; *) " +
-            "log_event 'exit reason=permission_revoked'; exit 0 ;; esac",
-        "  state=\$(content call --uri ${quote("content://$stateProviderAuthority")} " +
-            "--method isCoreActive 2>/dev/null || true)",
-        "  case \"\$state\" in *\"active=true\"*) ;; *) " +
-            "log_event 'exit reason=core_inactive'; exit 0 ;; esac",
-        "  services=\$(dumpsys activity services ${quote(packageName)} 2>/dev/null || true)",
-        "  case \"\$services\" in",
-        "    *$serviceClassName*) failures=0; log_event 'check result=service_running'; log_event 'diagnostic service=running' ;;",
-        "    *)",
-        "      log_event 'check result=service_missing'",
-        "      log_event 'diagnostic service=missing'",
-        "      log_event 'recovery requested'",
-        "      am broadcast -n ${quote("$packageName/com.appshub.bettbox.keepalive.KeepAliveRecoveryReceiver")} " +
-            "-a ${quote(recoveryAction)} >/dev/null 2>&1 || true",
-        "      sleep 20",
-        "      services=\$(dumpsys activity services ${quote(packageName)} 2>/dev/null || true)",
-        "      case \"\$services\" in",
-        "        *$serviceClassName*) failures=0; log_event 'recovery result=service_running' ;;",
-        "        *) failures=\$((failures + 1)); log_event \"recovery result=service_missing failures=\$failures\" ;;",
-        "      esac",
-        "      if [ \"\$failures\" -ge 3 ]; then " +
-            "log_event 'exit reason=recovery_limit_reached'; exit 0; fi",
-        "      ;;",
-        "  esac",
-        "  if command -v curl >/dev/null 2>&1; then",
-        "    http_probe=\$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code} %{exitcode}' --connect-timeout 2 --max-time 3 ${quote("http://127.0.0.1:9090/")} 2>/dev/null || true)",
-        "    http_status=\${http_probe%% *}",
-        "    http_exit=\${http_probe#* }",
-        "    case \"\$http_status\" in",
-        "      [1-5][0-9][0-9]) log_event \"diagnostic endpoint=127.0.0.1:9090 result=http_response status=\$http_status curl_exit=\$http_exit\" ;;",
-        "      *)",
-        "        case \"\$http_exit\" in",
-        "          28) log_event 'diagnostic endpoint=127.0.0.1:9090 result=timeout curl_exit=28' ;;",
-        "          *) log_event \"diagnostic endpoint=127.0.0.1:9090 result=no_http_response status=\${http_status:-unknown} curl_exit=\${http_exit:-unknown}\" ;;",
-        "        esac",
-        "        ;;",
-        "    esac",
-        "  else",
-        "    log_event 'diagnostic endpoint=127.0.0.1:9090 result=tool_unavailable tool=curl'",
-        "  fi",
-        "  tun_stats=\$(awk -F: '\$1 ~ /^[[:space:]]*tun[0-9][[:alnum:]_.-]*[[:space:]]*$/ { iface=\$1; gsub(/[[:space:]]/, \"\", iface); split(\$2, s, /[[:space:]]+/); printf \"%s:rx_bytes=%s,rx_packets=%s,tx_bytes=%s,tx_packets=%s \", iface, s[2], s[3], s[10], s[11] }' /proc/net/dev 2>/dev/null || true)",
-        "  if [ -n \"\$tun_stats\" ]; then",
-        "    log_event \"diagnostic tun=result=available counters=\$tun_stats\"",
-        "  else",
-        "    log_event 'diagnostic tun=result=unavailable reason=no_readable_tun_interface'",
-        "  fi",
-        "  sleep 30",
-        "done",
-    ).joinToString("\n")
-
     private fun appendLocalLog(packageName: String, event: String): Boolean {
         val logDir = "/sdcard/Download/Bettbox"
         val logFile = "$logDir/keepalive.log"
@@ -205,15 +135,17 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
         }.getOrDefault(emptyList())
     }
 
-    private fun processMatches(pid: Int, marker: String): Boolean {
+    private fun processMatches(pid: Int, marker: String, exact: Boolean = false): Boolean {
         return runCatching {
             if (!File("/proc/$pid").exists()) return false
-            File("/proc/$pid/cmdline").readBytes().toString(Charsets.UTF_8).contains(marker)
+            val args = File("/proc/$pid/cmdline").readBytes().toString(Charsets.UTF_8).split('\u0000')
+            if (args.size < 4 || args[0].substringAfterLast('/') != "sh" || args[1] != "-c") return false
+            if (exact) args[3] == marker else args[3] == marker || args[3].startsWith("${marker}_v")
         }.getOrDefault(false)
     }
 
     private fun marker(packageName: String) =
-        "bettbox_keepalive_watchdog_${packageName.replace('.', '_')}"
+        WatchdogScript.markerPrefix(packageName)
 
     private fun isSafePackageName(value: String) =
         value.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))
@@ -224,16 +156,13 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
     private fun isSafeAuthority(value: String) =
         value.matches(Regex("[A-Za-z0-9_.]+"))
 
-    private fun isSafeAction(value: String) =
-        value.matches(Regex("[A-Za-z0-9_.]+"))
-
     private fun isSafeLogToken(value: String) =
         value.matches(Regex("[A-Za-z0-9_]+"))
 
     private fun quote(value: String) = "'${value.replace("'", "'\\''")}'"
 
     private companion object {
-        const val MAX_LOG_BYTES = 262_144
+        const val MAX_LOG_BYTES = WatchdogScript.MAX_LOG_BYTES
         const val TAG = "KeepAliveUserService"
     }
 }

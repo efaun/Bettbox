@@ -3,7 +3,7 @@
   "name": "kernel-exit-watchdog-logs",
   "title": "排查内核退出与看门狗日志中断",
   "description": "调查内核退出后看门狗为何停止记录，并验证指定 am 命令启动 App 的恢复路径",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

@@ -11,11 +11,12 @@ import android.util.Log
 import com.appshub.bettbox.BettboxApplication
 import com.appshub.bettbox.keepalive.shizuku.IKeepAliveUserService
 import com.appshub.bettbox.keepalive.shizuku.KeepAliveUserService
+import com.appshub.bettbox.keepalive.shizuku.WatchdogScript
 import rikka.shizuku.Shizuku
 import java.util.concurrent.CopyOnWriteArrayList
 
 internal object KeepAliveController {
-    private const val USER_SERVICE_VERSION = 5
+    private const val USER_SERVICE_VERSION = WatchdogScript.VERSION
     private const val SHIZUKU_API_PERMISSION_REQUEST = 6137
 
     private val context: Context
@@ -96,6 +97,10 @@ internal object KeepAliveController {
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
         initialized = true
+        Thread({ KeepAliveExitDiagnostics.record(context) }, "bettbox-exit-diagnostics").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     fun status(): Map<String, Any> {
@@ -111,11 +116,12 @@ internal object KeepAliveController {
         val watchdogRunning = runCatching {
             userService?.isWatchdogRunning(context.packageName) == true
         }.getOrDefault(false)
+        val compatibility = ShizukuCompatibility(shizukuAvailable, shizukuVersion, permissionGranted)
 
         return mapOf(
             "shizukuAvailable" to shizukuAvailable,
             "shizukuVersion" to shizukuVersion,
-            "shizukuSupported" to (shizukuVersion >= MIN_SHIZUKU_API_VERSION),
+            "shizukuSupported" to compatibility.supported,
             "shizukuPermissionGranted" to permissionGranted,
             "shizukuEnabled" to KeepAliveStateStore.isShizukuEnabled(),
             "watchdogRunning" to watchdogRunning,
@@ -128,7 +134,10 @@ internal object KeepAliveController {
             callback(false)
             return
         }
-        KeepAliveStateStore.setShizukuEnabled(enabled)
+        if (!KeepAliveStateStore.setShizukuEnabled(enabled)) {
+            callback(false)
+            return
+        }
         if (!enabled) {
             stopWatchdog("shizuku_disabled")
             callback(true)
@@ -142,16 +151,22 @@ internal object KeepAliveController {
         startWatchdog(callback)
     }
 
-    fun onCoreStarted(serviceClassName: String) {
+    fun onStartRequested(recoverySession: String? = null): String? =
+        KeepAliveStateStore.requestStart(recoverySession)
+
+    fun onCoreStarted(serviceClassName: String, sessionId: String): Boolean {
         Log.i(TAG, "Core started: $serviceClassName")
-        KeepAliveStateStore.setCoreActive(true, serviceClassName)
+        if (!KeepAliveStateStore.onCoreStarted(serviceClassName, sessionId)) return false
+        initialize()
         if (KeepAliveStateStore.isShizukuEnabled()) startWatchdog()
+        return true
     }
 
-    fun onCoreStopped() {
-        Log.i(TAG, "Core stopped; stopping watchdog")
-        KeepAliveStateStore.setCoreActive(false)
-        stopWatchdog("core_stopped")
+    fun onCoreStopped(reason: String = "explicit_stop") {
+        Log.i(TAG, "Session stopped; reason=$reason")
+        KeepAliveStateStore.stop(reason)
+        com.appshub.bettbox.ColdStart.cancelPendingStart()
+        stopWatchdog(reason)
     }
 
     private fun startWatchdog(callback: ((Boolean) -> Unit)? = null) {
@@ -186,10 +201,12 @@ internal object KeepAliveController {
     }
 
     private fun isShizukuReady(): Boolean = runCatching {
-        Shizuku.pingBinder() &&
-            Shizuku.getVersion() >= MIN_SHIZUKU_API_VERSION &&
-            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-    }.getOrDefault(false)
+        val available = Shizuku.pingBinder()
+        val version = if (available) Shizuku.getVersion() else 0
+        val permission = available && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        Log.i(TAG, "Shizuku readiness: available=$available API=$version permission=$permission")
+        ShizukuCompatibility(available, version, permission).ready
+    }.onFailure { Log.w(TAG, "Unable to query Shizuku capabilities", it) }.getOrDefault(false)
 
     private fun startWatchdogForCurrentSession(): Boolean {
         return runCatching {
@@ -197,7 +214,8 @@ internal object KeepAliveController {
                 stopWatchdog("state_inactive")
                 return true
             }
-            val serviceClassName = KeepAliveStateStore.activeServiceClass() ?: run {
+            val state = KeepAliveStateStore.snapshot()
+            val serviceClassName = state.serviceClass ?: run {
                 Log.e(TAG, "Cannot start watchdog: active service class is missing")
                 return false
             }
@@ -209,7 +227,9 @@ internal object KeepAliveController {
                 context.packageName,
                 serviceClassName,
                 "${context.packageName}.keepalive",
-                "${context.packageName}.action.KEEPALIVE_RECOVER",
+                state.id,
+                state.startedAt,
+                android.os.Process.myUid() / 100000,
             )
             if (!started) Log.e(TAG, "Shizuku UserService rejected watchdog start")
             started
@@ -236,7 +256,6 @@ internal object KeepAliveController {
         callbacks.forEach { callback -> runCatching { callback(success) } }
     }
 
-    private const val MIN_SHIZUKU_API_VERSION = 12
     private const val USER_SERVICE_BIND_TIMEOUT_MS = 15_000L
     private const val TAG = "KeepAliveController"
 }

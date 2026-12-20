@@ -11,6 +11,8 @@ import com.appshub.bettbox.modules.SmartAutoStop
 import com.appshub.bettbox.plugins.AppPlugin
 import com.appshub.bettbox.plugins.ServicePlugin
 import com.appshub.bettbox.plugins.VpnPlugin
+import com.appshub.bettbox.keepalive.KeepAliveController
+import com.appshub.bettbox.keepalive.KeepAliveStateStore
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -20,6 +22,8 @@ import io.flutter.embedding.engine.FlutterEngineGroup
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugins.GeneratedPluginRegistrant
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +72,7 @@ object ColdStart {
 
     @Volatile
     private var launchJob: Job? = null
+    private var launchSessionId: String? = null
 
     class Snapshot(private val json: JsonObject) {
         val init: String get() = json.objectText("init")
@@ -110,15 +115,24 @@ object ColdStart {
         .takeIf { it.isNotBlank() }
         ?.let { runCatching { gson.fromJson(it, VpnOptions::class.java) }.getOrNull() }
 
-    fun start() {
+    @Synchronized
+    fun start(recoverySession: String? = null) {
+        if (recoverySession != null && !KeepAliveStateStore.isSessionExpected(recoverySession)) return
+        if (recoverySession != null && launchSessionId == recoverySession && launchJob?.isActive == true) return
+        val sessionId = KeepAliveController.onStartRequested(recoverySession) ?: return
+        launchJob?.cancel()
+        launchSessionId = sessionId
         launchJob = scope.launch {
-            if (!lock.tryLock()) return@launch
-            try {
-                launchCore()
-            } catch (e: Exception) {
-                fail("Cold start failed: ${e.message}")
-            } finally {
-                lock.unlock()
+            // A replacement waits for the cancelled builder's cleanup instead of dropping its start.
+            lock.withLock {
+                if (!KeepAliveStateStore.isStartExpected(sessionId)) return@withLock
+                try {
+                    launchCore(sessionId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (KeepAliveStateStore.isStartExpected(sessionId)) fail("Cold start failed: ${e.message}", sessionId)
+                }
             }
         }
     }
@@ -153,7 +167,7 @@ object ColdStart {
         }
     }
 
-    fun stop() {
+    fun stop(reason: String = "explicit_stop") {
         toast(snapshot()?.stopTip.orEmpty())
         BettboxApplication.getAppContext()
             .getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE)
@@ -161,28 +175,41 @@ object ColdStart {
             .putBoolean(KEY_VPN_RUNNING, false)
             .apply()
         scope.launch { Core.stopListeners() }
-        VpnPlugin.handleStop(force = true)
+        VpnPlugin.handleStop(force = true, reason = reason)
+    }
+
+    @Synchronized
+    fun cancelPendingStart() {
+        launchJob?.cancel()
+        cleanupJob?.cancel()
     }
 
     fun onBuilt() {
         buildSignal?.complete(Unit)
     }
 
-    private suspend fun launchCore() {
+    private suspend fun launchCore(sessionId: String) {
+        if (!KeepAliveStateStore.isStartExpected(sessionId)) return
         val tip = snapshot()?.startTip.orEmpty()
         toast(tip)
         withContext(Dispatchers.Main) { VpnPlugin.attach() }
-        val snapshot = prepare() ?: return fail("Cold start skipped, no params")
+        val snapshot = prepare() ?: return fail("Cold start skipped, no params", sessionId)
         if (tip.isEmpty()) toast(snapshot.startTip)
-        if (snapshot.profileId.isEmpty()) return fail("Cold start skipped, no profile")
-        val scripted = stageScript() ?: return fail("Stage script config failed")
+        if (snapshot.profileId.isEmpty()) return fail("Cold start skipped, no profile", sessionId)
+        val scripted = stageScript() ?: return fail("Stage script config failed", sessionId)
+        if (!KeepAliveStateStore.isStartExpected(sessionId)) return
         val result = Core.startCore(snapshot.init, snapshot.setup(scripted), snapshot.state)
         val message = setupMessage(result)
-        if (message.isNotEmpty()) return fail("Quick start failed: $message")
-        val options = vpnOptions() ?: return fail("Read VPN options failed")
-        if (options.enable && !vpnPermitted()) return fail("VPN permission required")
+        if (message.isNotEmpty()) return fail("Quick start failed: $message", sessionId)
+        val options = vpnOptions() ?: return fail("Read VPN options failed", sessionId)
+        if (options.enable && !vpnPermitted()) {
+            KeepAliveController.onCoreStopped("vpn_permission_revoked")
+            return fail("VPN permission required")
+        }
         GlobalState.isNotificationHighPriority = snapshot.highPriorityNotification
-        withContext(Dispatchers.Main) { VpnPlugin.handleStart(options) }
+        if (!KeepAliveStateStore.isStartExpected(sessionId)) return
+        val accepted = withContext(Dispatchers.Main) { VpnPlugin.handleStart(options, sessionId) }
+        if (!accepted || !KeepAliveStateStore.isStartExpected(sessionId)) return
         SmartAutoStop.check(delayMs = SMART_CHECK_DELAY_MS)
         if (snapshot.speedNotification) {
             VpnPlugin.handleUpdateNotificationSpeed(snapshot.profileName, "↑0B/s ↓0B/s")
@@ -234,7 +261,7 @@ object ColdStart {
             withTimeoutOrNull(BUILD_TIMEOUT_MS) { signal.await() }
         } finally {
             buildSignal = null
-            withContext(Dispatchers.Main) { destroyBuilder() }
+            withContext(NonCancellable + Dispatchers.Main) { destroyBuilder() }
         }
         return ready()
     }
@@ -280,9 +307,14 @@ object ColdStart {
         JsonParser.parseString(result).asJsonObject.text("message")
     }.getOrElse { result.ifEmpty { "empty result" } }
 
-    private fun fail(message: String) {
+    private fun fail(message: String, sessionId: String? = null) {
         ServicePlugin.appError(TAG, message)
-        mainHandler.post { VpnPlugin.handleStop(force = true) }
+        // Startup failure is not a user stop; an armed watcher may retry the same session.
+        mainHandler.post {
+            if (sessionId == null || KeepAliveStateStore.isStartExpected(sessionId)) {
+                VpnPlugin.handleStop(force = true, reason = null)
+            }
+        }
     }
 
     private fun toast(message: String) {

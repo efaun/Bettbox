@@ -1,0 +1,221 @@
+"""Compile the real Kotlin generator and execute its shell with isolated Android command fakes."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+KOTLIN = ROOT / "android/app/src/main/kotlin/com/appshub/bettbox/keepalive"
+
+
+class WatchdogTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.workspace = tempfile.TemporaryDirectory(prefix="bettbox-watchdog-", dir="/tmp/kilo")
+        cls.jar = Path(cls.workspace.name) / "tests.jar"
+        subprocess.run([
+            "kotlinc", str(KOTLIN / "KeepAliveSession.kt"),
+            str(KOTLIN / "ShizukuCompatibility.kt"),
+            str(KOTLIN / "shizuku/WatchdogScript.kt"),
+            str(Path(__file__).with_name("WatchdogHarness.kt")),
+            "-include-runtime", "-d", str(cls.jar),
+        ], check=True, capture_output=True, text=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.workspace.cleanup()
+
+    def run_watcher(self, state="true", stopped=False, service="running", permission="true",
+                    history="normal", rotate=False, log_failure=False, sleep_limit=2,
+                    package="com.bernie.bettbox", short_component=False):
+        with tempfile.TemporaryDirectory(dir=self.workspace.name) as folder:
+            base = Path(folder)
+            bin_dir = base / "bin"
+            bin_dir.mkdir()
+            logs = base / "logs"
+            if log_failure:
+                logs.write_text("not a directory")
+            else:
+                logs.mkdir()
+            if rotate:
+                (logs / "keepalive.log").write_text("x" * 262144)
+            script = subprocess.run(["java", "-jar", str(self.jar), "script", str(logs), package],
+                                    check=True, capture_output=True, text=True).stdout
+            subprocess.run(["sh", "-n"], input=script, check=True, text=True)
+            commands = {
+                "timeout": '''#!/bin/sh
+shift 3
+exec "$@"
+''',
+                "log": '''#!/bin/sh
+printf '%s\n' "$*"
+''',
+                "dumpsys": '''#!/bin/sh
+case "$1:$2" in
+  package:*)
+    printf 'User 0: installed=true stopped=%s\n' "$STOPPED"
+    printf '  moe.shizuku.manager.permission.API_V23: granted=%s\n' "$PERMISSION"
+    printf 'User 150: installed=true stopped=false\n'
+    printf '  moe.shizuku.manager.permission.API_V23: granted=true\n' ;;
+  activity:exit-info)
+    printf 'ACTIVITY MANAGER PROCESS EXIT INFO\n'
+    if [ "$HISTORY" = user ]; then
+      printf 'timestamp=2099-01-01 00:00:00.000 pid=42 user=0\n'
+      printf 'process=com.bernie.bettbox reason=10 (USER REQUESTED)\n'
+    elif [ "$HISTORY" = old_user ]; then
+      printf 'timestamp=2000-01-01 00:00:00.000 pid=42 user=0\n'
+      printf 'process=com.bernie.bettbox reason=10 (USER REQUESTED)\n'
+    else
+      printf 'timestamp=2099-01-01 00:00:00.000 pid=42 user=0\n'
+      printf 'process=com.bernie.bettbox reason=2 (SIGNALED) status=9\n'
+    fi ;;
+  activity:services)
+    printf 'ACTIVITY MANAGER SERVICES\n'
+    if [ "$SERVICE" != missing ]; then
+      printf 'ServiceRecord{abc u0 %s/%s}\n' "$PACKAGE" "$COMPONENT"
+      if [ "$SERVICE" = running ] || [ -f "$BASE/recovered" ]; then
+        printf 'app=ProcessRecord{abc 42:%s/u0a123}\n' "$PACKAGE"
+      else printf 'app=null\n'; fi
+    fi ;;
+esac
+''',
+                "content": '''#!/bin/sh
+printf 'content\n' >> "$BASE/content.calls"
+case "$STATE" in
+  true) printf 'Result: Bundle[{active=true, session=test-session-1}]\n' ;;
+  false) printf 'Result: Bundle[{active=false, stop_reason=explicit_stop}]\n' ;;
+  empty) ;;
+  error) printf 'provider unavailable\n' >&2; exit 1 ;;
+  misleading) printf 'Result: Bundle[{active=true, session=test-session-1}]\n'; exit 1 ;;
+  malformed) printf 'not a bundle active=true\n' ;;
+  timeout) exit 124 ;;
+  stale) printf 'Result: Bundle[{active=true, session=another-session}]\n' ;;
+  post_unknown)
+    n=$(wc -l < "$BASE/content.calls")
+    if [ "$((n % 3))" -ne 0 ]; then printf 'Result: Bundle[{active=true, session=test-session-1}]\n'; fi ;;
+  stop_race)
+    n=$(wc -l < "$BASE/content.calls")
+    if [ "$n" -gt 1 ]; then printf 'Result: Bundle[{active=false}]\n'
+    else printf 'Result: Bundle[{active=true, session=test-session-1}]\n'; fi ;;
+esac
+''',
+                "am": '''#!/bin/sh
+printf '%s\n' "$*" >> "$BASE/am.calls"
+touch "$BASE/recovered"
+printf 'Starting: Intent\n'
+''',
+                "curl": '''#!/bin/sh
+printf '401 0'
+''',
+                "sleep": '''#!/bin/sh
+n=0
+if [ -f "$BASE/sleeps" ]; then n=$(cat "$BASE/sleeps"); fi
+n=$((n + 1))
+printf '%s' "$n" > "$BASE/sleeps"
+if [ "$n" -ge "$SLEEP_LIMIT" ]; then kill -TERM "$PPID"; fi
+''',
+            }
+            for name, body in commands.items():
+                path = bin_dir / name
+                path.write_text(body)
+                path.chmod(0o755)
+            env = dict(os.environ, PATH=str(bin_dir) + ":" + os.environ["PATH"], BASE=str(base),
+                       STATE=state, STOPPED=str(stopped).lower(), SERVICE=service,
+                       PERMISSION=permission, HISTORY=history, SLEEP_LIMIT=str(sleep_limit), PACKAGE=package,
+                       COMPONENT=".services.BettboxVpnService" if short_component else
+                       "com.appshub.bettbox.services.BettboxVpnService")
+            result = subprocess.run(["sh", "-c", script], env=env, capture_output=True,
+                                    text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            text = result.stdout
+            calls = (base / "am.calls").read_text() if (base / "am.calls").exists() else ""
+            content_calls = (base / "content.calls").exists()
+            rotated = (logs / "keepalive.log.1").exists()
+            return text, calls, content_calls, rotated
+
+    def test_session_model(self):
+        subprocess.run(["java", "-jar", str(self.jar)], check=True, capture_output=True, text=True)
+
+    def test_shizuku_plus_compatibility_not_uid_gated(self):
+        subprocess.run(["java", "-jar", str(self.jar), "compatibility"],
+                       check=True, capture_output=True, text=True)
+        controller = (KOTLIN / "KeepAliveController.kt").read_text()
+        service = (KOTLIN / "shizuku/KeepAliveUserService.kt").read_text()
+        self.assertNotIn("Shizuku.getUid()", controller)
+        self.assertNotIn("Process.myUid()", service)
+
+    def test_running_service_and_http_401(self):
+        text, calls, _, _ = self.run_watcher()
+        self.assertIn("service_running", text)
+        self.assertIn("result=http_response status=401", text)
+        self.assertFalse(calls)
+
+    def test_unknown_queries_keep_heartbeat_without_recovery(self):
+        for state in ("empty", "error", "misleading", "malformed", "timeout"):
+            with self.subTest(state=state):
+                text, calls, _, _ = self.run_watcher(state=state, service="missing")
+                self.assertIn("state=unknown", text)
+                self.assertGreaterEqual(text.count("heartbeat session="), 2)
+                self.assertNotIn("reason=desired_stopped", text)
+                self.assertFalse(calls)
+
+    def test_explicit_stop_and_stale_session_do_not_recover(self):
+        for state, reason in (("false", "desired_stopped"), ("stale", "session_replaced")):
+            text, calls, _, _ = self.run_watcher(state=state, service="missing")
+            self.assertIn("reason=" + reason, text)
+            self.assertFalse(calls)
+
+    def test_force_stop_does_not_even_contact_provider(self):
+        text, calls, content_called, _ = self.run_watcher(stopped=True)
+        self.assertIn("reason=package_force_stopped", text)
+        self.assertFalse(calls or content_called)
+
+    def test_target_user_permission_is_not_other_users_grant(self):
+        text, calls, content_called, _ = self.run_watcher(permission="false")
+        self.assertIn("reason=permission_revoked", text)
+        self.assertFalse(calls or content_called)
+
+    def test_user_requested_exit_veto_and_old_exit_ignored(self):
+        text, calls, content_called, _ = self.run_watcher(history="user")
+        self.assertIn("reason=user_requested_process_stop", text)
+        self.assertFalse(calls or content_called)
+        text, _, content_called, _ = self.run_watcher(history="old_user")
+        self.assertIn("service_running", text)
+        self.assertTrue(content_called)
+
+    def test_record_without_live_process_requires_recovery(self):
+        text, calls, _, _ = self.run_watcher(service="record_only")
+        self.assertIn("recovery result=service_running", text)
+        self.assertIn("start --user 0 -a com.bernie.bettbox.action.START", calls)
+        self.assertIn("--ez bettbox_watchdog_recovery true", calls)
+        self.assertIn("--es bettbox_watchdog_session test-session-1", calls)
+        self.assertNotIn("broadcast", calls)
+
+    def test_stop_while_recovery_pending(self):
+        text, calls, _, _ = self.run_watcher(state="stop_race", service="missing")
+        self.assertIn("reason=desired_stopped", text)
+        self.assertFalse(calls)
+
+    def test_rotation_and_file_failure_do_not_stop_monitoring(self):
+        _, calls, _, rotated = self.run_watcher(rotate=True)
+        self.assertTrue(rotated)
+        self.assertFalse(calls)
+        text, _, _, _ = self.run_watcher(log_failure=True)
+        self.assertGreaterEqual(text.count("heartbeat session="), 2)
+
+    def test_unknown_post_checks_still_limit_actual_start_attempts(self):
+        text, calls, _, _ = self.run_watcher(state="post_unknown", service="missing", sleep_limit=12)
+        self.assertIn("reason=recovery_limit_reached", text)
+        self.assertEqual(len(calls.splitlines()), 3)
+
+    def test_default_package_accepts_short_and_full_service_components(self):
+        for short in (True, False):
+            text, calls, _, _ = self.run_watcher(package="com.appshub.bettbox", short_component=short)
+            self.assertIn("service_running", text)
+            self.assertFalse(calls)
+
+
+if __name__ == "__main__":
+    unittest.main()

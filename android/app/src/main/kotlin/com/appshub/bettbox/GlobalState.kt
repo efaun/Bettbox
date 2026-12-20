@@ -8,6 +8,7 @@ import android.service.quicksettings.TileService
 import com.appshub.bettbox.plugins.AppPlugin
 import com.appshub.bettbox.plugins.TilePlugin
 import com.appshub.bettbox.plugins.VpnPlugin
+import com.appshub.bettbox.keepalive.KeepAliveController
 import com.appshub.bettbox.services.BettboxTileService
 import com.appshub.bettbox.widget.HomeWidgets
 import io.flutter.embedding.engine.FlutterEngine
@@ -206,8 +207,10 @@ object GlobalState {
     }
 
     fun handleStop(skipDebounce: Boolean = false) {
-        if (!skipDebounce && !acquireToggleSlot()) return
-        if (currentRunState != RunState.START) return
+        // Explicit stop wins even while a start/recovery request is pending or debounced.
+        if (!skipDebounce) acquireToggleSlot()
+        KeepAliveController.onCoreStopped("explicit_stop")
+        if (currentRunState == RunState.STOP) return
 
         updateRunState(RunState.PENDING)
         startPendingTimeout()

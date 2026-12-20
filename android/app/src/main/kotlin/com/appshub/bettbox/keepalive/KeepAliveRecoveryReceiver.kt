@@ -14,7 +14,12 @@ class KeepAliveRecoveryReceiver : BroadcastReceiver() {
 
         val pendingResult = goAsync()
         runCatching {
-            ColdStart.start()
+            val session = KeepAliveStateStore.snapshot(context).id
+            if (!KeepAliveRecovery.isAllowed(context, session)) {
+                pendingResult.finish()
+                return
+            }
+            ColdStart.start(session)
             ColdStart.awaitLaunch { pendingResult.finish() }
         }.onFailure {
             Log.w(TAG, "Keep-alive recovery failed: ${it.message}")

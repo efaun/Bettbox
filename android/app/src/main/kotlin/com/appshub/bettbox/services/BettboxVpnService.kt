@@ -356,7 +356,8 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
     override fun onRevoke() {
         ServicePlugin.appWarn(TAG, "VPN revoked by system")
         runCatching {
-            if (GlobalState.flutterEngine == null) ColdStart.stop() else VpnPlugin.handleStop()
+            if (GlobalState.flutterEngine == null) ColdStart.stop("vpn_permission_revoked")
+            else VpnPlugin.handleStop(reason = "vpn_permission_revoked")
             getSystemService(android.app.NotificationManager::class.java)
                 ?.cancel(GlobalState.NOTIFICATION_ID)
         }.onFailure { Log.e(TAG, "onRevoke error: ${it.message}") }
