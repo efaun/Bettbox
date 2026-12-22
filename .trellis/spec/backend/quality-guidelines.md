@@ -170,6 +170,9 @@ not be read as claims that every outstanding tool or device issue is resolved.
 | APK acceptance did not prove correct variant/user | Standard flag, ABI, applicationId, signing and Android user are independent | Build Standard ARM64, verify signature/installed hash, replace user 0 without data clearing and inspect R8 entry points |
 | Full Lint blocked despite builds/tests passing | Existing plugin test dependencies lacked cache entries | Record exact blockers; do not change unrelated dependencies, erase caches or claim an unrun check passed; separate mocks/builds from live kill acceptance |
 | Written docs were missing from Git | Repository-wide `*.md` ignore rule hid specs and plans | Explicitly approve/stage intended documentation only, never force-add the workspace |
+| Incident evidence parser or logcat filter passed only the happy path | `dumpsys` fields may end at EOL, broad system tags include unrelated lines, and streaming context selection is order-sensitive | Test EOL-terminated fields, empty/LOW_MEMORY histories, unrelated lines and truncation; collect bounded source output before deterministic target/PID and ±2-line selection |
+| Kotlin redaction used a replacement template with a capture-group token | String interpolation can make `$1` ambiguous or literal in a replacement expression | Use `Regex.replace { match -> match.groupValues[1] + "<redacted>" }`, then compile the Android source |
+| Sensitive history cleanup rewrote only the checked-out branch | Other advertised refs and operation metadata can retain old objects | Enumerate all refs before rewrite, verify each remote ref and path after push, and rotate exposed credentials regardless of object reachability |
 
 ### 7. Wrong vs Correct
 
