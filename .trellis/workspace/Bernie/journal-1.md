@@ -216,3 +216,25 @@ codegraph 已升到 v1.6.7 并全量重建索引（1,842 文件 / 40,546 节点�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 8: 增强看门狗诊断与状态加载占位
+<!-- trellis-session: v=2 fp=e5a6f4c8dc703508 -->
+
+**Date**: 2026-12-23
+**Task**: 增强看门狗诊断与状态加载占位
+
+### Summary
+
+完成 Watchdog v8 incident 诊断日志、系统证据采集、退出字段增强、恢复来源归因及 Flutter 看门狗状态加载占位；17 项 keep-alive 回归、Kotlin 编译和 Flutter 静态分析通过，lint 仍受 6 个既有无关错误阻塞，live kill/recovery 验收未执行。坑点已记录于归档任务 implement.md 和 .trellis/spec/backend/quality-guidelines.md：dumpsys 行尾解析、bounded logcat 上下文过滤、Kotlin 脱敏替换、lint 阻塞边界及敏感历史清理须枚举所有 refs。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ee9ac8e7` | 增强看门狗诊断与加载占位 |
+| `93ddb7d2` | 记录看门狗诊断开发坑点 |
+
+### Status
+
+[OK] **Completed**
