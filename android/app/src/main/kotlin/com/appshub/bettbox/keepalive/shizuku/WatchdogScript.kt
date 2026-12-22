@@ -6,8 +6,8 @@ import java.util.Locale
 
 /** Pure generator: regression tests execute exactly the script shipped to Shizuku. */
 internal object WatchdogScript {
-    const val VERSION = 7
-    const val MAX_LOG_BYTES = 262_144
+    const val VERSION = 8
+    const val MAX_LOG_BYTES = 1_048_576
 
     fun markerPrefix(packageName: String) = "bettbox_keepalive_watchdog_${packageName.replace('.', '_')}"
     fun marker(packageName: String, sessionId: String) = "${markerPrefix(packageName)}_v${VERSION}_$sessionId"
@@ -49,6 +49,11 @@ internal object WatchdogScript {
         log_file="${'$'}log_dir/keepalive.log"
         failures=0
         attempts=0
+        check_sequence=0
+        last_exit_key=''
+        last_service_state=unknown
+        incident_id=''
+        incident_pid=unknown
         log_event() {
           log -t BettboxKeepAliveWatchdog "${'$'}1"
           if ! mkdir -p "${'$'}log_dir" 2>/dev/null; then log -t BettboxKeepAliveWatchdog 'file logging failed: mkdir'; return 0; fi
@@ -58,7 +63,73 @@ internal object WatchdogScript {
           printf '%s %s\n' "${'$'}(date '+%Y-%m-%dT%H:%M:%S%z')" "${'$'}1" >> "${'$'}log_file" 2>/dev/null || log -t BettboxKeepAliveWatchdog 'file logging failed: append'
           return 0
         }
-        summary() { printf '%s' "${'$'}1" | tr '\r\n' '  ' | cut -c 1-180; }
+        summary() { printf '%s' "${'$'}1" | tr '\r\n' '  ' | cut -c 1-600; }
+        current_pids() {
+          if command -v pidof >/dev/null 2>&1; then pidof "${'$'}package" 2>/dev/null | tr '\n' ',' | cut -c 1-120
+          else printf unknown; fi
+        }
+        begin_incident() {
+          trigger=${'$'}1
+          key=${'$'}2
+          check_sequence=${'$'}((check_sequence + 1))
+          incident_id="${'$'}session-${'$'}trigger-${'$'}key"
+          incident_pid=${'$'}3
+          incident_pids=${'$'}(current_pids)
+          incident_started=${'$'}(date '+%Y-%m-%dT%H:%M:%S%z')
+          incident_uptime=${'$'}(awk '{ print ${ '$' }1 }' /proc/uptime 2>/dev/null)
+          log_event "incident_detected id=${'$'}incident_id trigger=${'$'}trigger time=${'$'}incident_started uptime=${'$'}{incident_uptime:-unknown} check=${'$'}check_sequence watcher_pid=${'$'}${'$'} target_pid=${'$'}incident_pid target_pids=${'$'}{incident_pids:-unknown}"
+          collect_system_evidence
+        }
+        collect_system_evidence() {
+          capture_started=${'$'}(date '+%Y-%m-%dT%H:%M:%S%z')
+          log_event "system_evidence_start incident=${'$'}incident_id source=logcat buffers=all requested_lines=4000 capture_started=${'$'}capture_started"
+          if ! command -v logcat >/dev/null 2>&1; then
+            log_event "system_evidence_result incident=${'$'}incident_id source=logcat state=unavailable reason=tool_missing"
+          else
+            logcat_output=${'$'}(timeout -k 2 12 logcat -d -b all -v threadtime -t 4000 2>&1)
+            logcat_rc=${'$'}?
+            if [ "${'$'}logcat_rc" -ne 0 ]; then
+              log_event "system_evidence_result incident=${'$'}incident_id source=logcat state=failed exit=${'$'}logcat_rc detail=${'$'}(summary "${'$'}logcat_output")"
+            else
+              logcat_lines=${'$'}(printf '%s\n' "${'$'}logcat_output" | awk -v p="${'$'}package" -v pid="${'$'}incident_pid" '
+                function relevant(line, lower) {
+                  lower=tolower(line)
+                  return index(lower,tolower(p)) ||
+                    (pid != "unknown" && line ~ "(^|[^0-9])" pid "([^0-9]|${ '$' })") ||
+                    lower ~ /(lmkd|low.?memory|am_kill|am_proc_died|am_proc_start|out of memory|oom.?kill|killing process|process.*(killed|died))/
+                }
+                {
+                  lines[NR]=${ '$' }0
+                  if (relevant(${ '$' }0)) for (i=NR-2;i<=NR+2;i++) if (i>0) selected[i]=1
+                }
+                END { for (i=1;i<=NR;i++) if (selected[i]) print lines[i] }')
+              matched_count=${ '$' }(printf '%s\n' "${ '$' }logcat_lines" | awk 'NF { n++ } END { print n+0 }')
+              retained_lines=${ '$' }(printf '%s\n' "${ '$' }logcat_lines" | tail -n 120)
+              log_event "system_evidence_result incident=${ '$' }incident_id source=logcat state=complete selected_lines=${ '$' }matched_count retained_max=120 source_limit_lines=4000 source_may_be_older_than_ring=true capture_ended=${ '$' }(date '+%Y-%m-%dT%H:%M:%S%z')"
+              if [ "${ '$' }matched_count" -eq 0 ]; then
+                log_event "system_evidence_empty incident=${ '$' }incident_id reason=no_matching_lines_in_retained_buffers"
+              else
+                printf '%s\n' "${ '$' }retained_lines" | while IFS= read -r evidence_line; do
+                  [ -n "${ '$' }evidence_line" ] || continue
+                  safe_line=${ '$' }(printf '%s' "${ '$' }evidence_line" | tr '\r\n' '  ' | sed -E 's#https?://[^ ]+#<url-redacted>#g; s/(([Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn])=)[^ ,;]*/\1<redacted>/g' | cut -c 1-360)
+                  log_event "system_log incident=${ '$' }incident_id ${ '$' }safe_line"
+                done
+                retained_count=${ '$' }(printf '%s\n' "${ '$' }retained_lines" | awk 'NF { n++ } END { print n+0 }')
+                if [ "${ '$' }matched_count" -gt 120 ] || [ "${ '$' }retained_count" -ge 120 ]; then
+                  log_event "system_evidence_truncated incident=${ '$' }incident_id source=logcat selected=${ '$' }matched_count retained=${ '$' }retained_count policy=retain_latest_120"
+                fi
+              fi
+            fi
+          fi
+          mem_summary=${ '$' }(awk '/^(MemTotal|MemFree|MemAvailable|SwapTotal|SwapFree|Active|Inactive|Dirty|Writeback|SReclaimable|Slab):/ { printf "%s=%s%s ", ${ '$' }1, ${ '$' }2, ${ '$' }3 }' /proc/meminfo 2>/dev/null)
+          if [ -n "${ '$' }mem_summary" ]; then
+            log_event "system_evidence incident=${ '$' }incident_id source=proc_meminfo values=${ '$' }(summary "${ '$' }mem_summary")"
+          else log_event "system_evidence incident=${ '$' }incident_id source=proc_meminfo state=unavailable"; fi
+          if [ -r /proc/pressure/memory ]; then
+            pressure=${ '$' }(awk '{ printf "%s ", ${ '$' }0 }' /proc/pressure/memory 2>/dev/null)
+            log_event "system_evidence incident=${ '$' }incident_id source=proc_pressure_memory values=${ '$' }(summary "${ '$' }pressure")"
+          else log_event "system_evidence incident=${ '$' }incident_id source=proc_pressure_memory state=unavailable"; fi
+        }
         trap 'log_event "watchdog_exit status=${'$'}?"' EXIT
         trap 'log_event "exit reason=signal_received"; exit 0' TERM INT HUP
         log_event "watchdog_started version=@VERSION@ session=${'$'}session user=${'$'}user_id package=${'$'}package"
@@ -105,8 +176,22 @@ internal object WatchdogScript {
             /timestamp=/ { stamp=substr(${ '$' }0, index(${ '$' }0,"timestamp=")+10,23); target=(${ '$' }0 ~ " user=" u "([[:space:]]|${ '$' })") }
             target && stamp >= since && index(${ '$' }0,"process=" p " ") && /reason=(10|11) / { print "yes"; exit }')
           if [ "${'$'}user_stop" = yes ]; then log_event 'exit reason=user_requested_process_stop'; exit 0; fi
-          exit_summary=${'$'}(printf '%s\n' "${'$'}exit_output" | awk '/timestamp=/ { ts=${ '$' }0 } /process=/ { print ts " " ${ '$' }0; exit }')
+          exit_summary=${'$'}(printf '%s\n' "${'$'}exit_output" | awk -v p="${'$'}package" -v u="${'$'}user_id" '
+            /timestamp=/ { ts=${ '$' }0; target_user=(ts ~ " user=" u "([[:space:]]|${ '$' })") }
+            /process=/ && target_user && index(${ '$' }0,"process=" p) { print ts " " ${ '$' }0; exit }')
+          if [ -z "${'$'}exit_summary" ]; then
+            log_event "diagnostic process_exit state=not_found package=${'$'}package user=${'$'}user_id"
+            return 0
+          fi
           log_event "diagnostic process_exit=${'$'}(summary "${'$'}exit_summary")"
+          exit_timestamp=${ '$' }(printf '%s' "${ '$' }exit_summary" | sed -n 's/.*timestamp=\([^ ]* [^ ]*\).*/\1/p')
+          exit_pid=${ '$' }(printf '%s' "${ '$' }exit_summary" | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p')
+          exit_key=${ '$' }(printf '%s %s' "${ '$' }exit_timestamp" "${ '$' }exit_pid")
+          if [ -n "${ '$' }exit_timestamp" ] && [ "${ '$' }exit_timestamp" \> "${ '$' }started" ] && [ "${ '$' }exit_key" != "${ '$' }last_exit_key" ]; then
+            last_exit_key=${ '$' }exit_key
+            incident_key=${ '$' }(printf '%s' "${ '$' }exit_timestamp" | tr -cd '0-9')-${ '$' }exit_pid
+            begin_incident process_exit "${ '$' }incident_key" "${ '$' }exit_pid"
+          fi
           return 0
         }
         read_state() {
@@ -159,26 +244,38 @@ internal object WatchdogScript {
           log_event "diagnostic service=${'$'}service_state"
         }
         while true; do
+          check_sequence=${ '$' }((check_sequence + 1))
           log_event "heartbeat session=${'$'}session failures=${'$'}failures attempts=${'$'}attempts"
           if ! check_package || ! check_exit_history || ! read_state; then sleep 30; continue; fi
           read_service
+          if [ "${ '$' }service_state" = missing ] && [ "${ '$' }last_service_state" != missing ] && [ -z "${ '$' }incident_id" ]; then
+            begin_incident service_missing "${ '$' }check_sequence" unknown
+          fi
+          if [ "${ '$' }service_state" = running ] && [ -n "${ '$' }incident_id" ]; then
+            log_event "recovery_decision incident=${ '$' }incident_id watchdog_requested=false reason=service_already_running actor=system_or_external_unknown target_pids=${ '$' }(current_pids)"
+            incident_id=''
+          fi
+          last_service_state=${ '$' }service_state
           if [ "${'$'}service_state" = running ]; then failures=0; attempts=0; fi
           if [ "${'$'}service_state" = missing ]; then
             # Refresh all stop guards before an activity launch can wake the application.
             if check_package && check_exit_history && read_state; then
               if [ "${'$'}attempts" -ge 3 ]; then log_event 'exit reason=recovery_limit_reached'; exit 0; fi
               attempts=${'$'}((attempts + 1))
-              log_event 'recovery requested method=activity_start'
+              incident_pids_before=${ '$' }(current_pids)
+              log_event "recovery_decision incident=${ '$' }incident_id watchdog_requested=true reason=desired_active_service_missing method=activity_start attempt=${ '$' }attempts target_pids_before=${ '$' }{incident_pids_before:-unknown}"
+              log_event "recovery_requested incident=${ '$' }incident_id method=activity_start"
               recovery_output=${'$'}(timeout -k 2 8 am start --user "${'$'}user_id" -a @ACTION@ -f 0x18000000 -n @COMPONENT@ --ez bettbox_watchdog_recovery true --es bettbox_watchdog_session "${'$'}session" 2>&1)
               recovery_rc=${'$'}?
-              log_event "recovery dispatch_exit=${'$'}recovery_rc detail=${'$'}(summary "${'$'}recovery_output")"
+              log_event "recovery_dispatch incident=${ '$' }incident_id method=activity_start exit=${'$'}recovery_rc detail=${'$'}(summary "${'$'}recovery_output")"
               sleep 20
               if ! check_package || ! check_exit_history || ! read_state; then sleep 30; continue; fi
               read_service
+              incident_pids_after=${ '$' }(current_pids)
               case "${'$'}service_state" in
-                running) failures=0; attempts=0; log_event 'recovery result=service_running' ;;
-                missing) failures=${'$'}((failures + 1)); log_event "recovery result=service_missing failures=${'$'}failures" ;;
-                *) log_event 'recovery result=unknown' ;;
+                running) failures=0; attempts=0; log_event "recovery_result incident=${ '$' }incident_id actor=watchdog state=service_running pids_before=${ '$' }{incident_pids_before:-unknown} pids_after=${ '$' }{incident_pids_after:-unknown} dispatch_exit=${ '$' }recovery_rc" ;;
+                missing) failures=${'$'}((failures + 1)); log_event "recovery_result incident=${ '$' }incident_id actor=watchdog state=service_missing failures=${'$'}failures pids_before=${ '$' }{incident_pids_before:-unknown} pids_after=${ '$' }{incident_pids_after:-unknown} dispatch_exit=${ '$' }recovery_rc" ;;
+                *) log_event "recovery_result incident=${ '$' }incident_id actor=watchdog state=unknown" ;;
               esac
               if [ "${'$'}failures" -ge 3 ]; then log_event 'exit reason=recovery_limit_reached'; exit 0; fi
             fi

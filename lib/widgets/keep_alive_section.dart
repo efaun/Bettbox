@@ -22,6 +22,7 @@ class _KeepAliveSectionState extends State<KeepAliveSection>
   static const _waitingForCore = '已启用，等待 VPN/代理启动';
   static const _watchdogActiveLabel = '看门狗运行中';
   static const _watchdogStopped = '看门狗未运行';
+  static const _loadingStatus = '正在读取状态…';
   static const _openShizukuLabel = '打开 Shizuku';
   static const _shizukuError = '无法启动 Shizuku 看门狗，请检查 Shizuku 状态和授权';
 
@@ -110,7 +111,28 @@ class _KeepAliveSectionState extends State<KeepAliveSection>
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const SizedBox.shrink();
+    if (_loading) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListItem(
+            title: const Text(_title),
+            subtitle: const Text('$_shizukuHelp\n$_loadingStatus'),
+            trailing: const SizedBox(
+              width: 48,
+              height: 32,
+              child: Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
     return Column(
       mainAxisSize: MainAxisSize.min,

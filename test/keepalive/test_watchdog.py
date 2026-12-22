@@ -29,7 +29,8 @@ class WatchdogTest(unittest.TestCase):
 
     def run_watcher(self, state="true", stopped=False, service="running", permission="true",
                     history="normal", rotate=False, log_failure=False, sleep_limit=2,
-                    package="com.bernie.bettbox", short_component=False):
+                    package="com.bernie.bettbox", short_component=False,
+                    logcat_text="", logcat_exit="0"):
         with tempfile.TemporaryDirectory(dir=self.workspace.name) as folder:
             base = Path(folder)
             bin_dir = base / "bin"
@@ -40,7 +41,7 @@ class WatchdogTest(unittest.TestCase):
             else:
                 logs.mkdir()
             if rotate:
-                (logs / "keepalive.log").write_text("x" * 262144)
+                (logs / "keepalive.log").write_text("x" * 1048576)
             script = subprocess.run(["java", "-jar", str(self.jar), "script", str(logs), package],
                                     check=True, capture_output=True, text=True).stdout
             subprocess.run(["sh", "-n"], input=script, check=True, text=True)
@@ -67,6 +68,11 @@ case "$1:$2" in
     elif [ "$HISTORY" = old_user ]; then
       printf 'timestamp=2000-01-01 00:00:00.000 pid=42 user=0\n'
       printf 'process=com.bernie.bettbox reason=10 (USER REQUESTED)\n'
+    elif [ "$HISTORY" = low_memory ]; then
+      printf 'timestamp=2099-01-01 00:00:00.000 pid=43 user=0\n'
+      printf 'process=com.bernie.bettbox reason=3 (LOW_MEMORY) status=0\n'
+    elif [ "$HISTORY" = empty ]; then
+      :
     else
       printf 'timestamp=2099-01-01 00:00:00.000 pid=42 user=0\n'
       printf 'process=com.bernie.bettbox reason=2 (SIGNALED) status=9\n'
@@ -109,6 +115,16 @@ printf 'Starting: Intent\n'
                 "curl": '''#!/bin/sh
 printf '401 0'
 ''',
+                "logcat": '''#!/bin/sh
+if [ "$LOGCAT_EXIT" != 0 ]; then
+  printf 'logcat unavailable\n' >&2
+  exit "$LOGCAT_EXIT"
+fi
+printf '%s\n' "$LOGCAT_TEXT"
+''',
+                "pidof": '''#!/bin/sh
+printf '%s\n' '14074'
+''',
                 "sleep": '''#!/bin/sh
 n=0
 if [ -f "$BASE/sleeps" ]; then n=$(cat "$BASE/sleeps"); fi
@@ -123,8 +139,9 @@ if [ "$n" -ge "$SLEEP_LIMIT" ]; then kill -TERM "$PPID"; fi
                 path.chmod(0o755)
             env = dict(os.environ, PATH=str(bin_dir) + ":" + os.environ["PATH"], BASE=str(base),
                        STATE=state, STOPPED=str(stopped).lower(), SERVICE=service,
-                       PERMISSION=permission, HISTORY=history, SLEEP_LIMIT=str(sleep_limit), PACKAGE=package,
-                       COMPONENT=".services.BettboxVpnService" if short_component else
+                        PERMISSION=permission, HISTORY=history, SLEEP_LIMIT=str(sleep_limit), PACKAGE=package,
+                        LOGCAT_TEXT=logcat_text, LOGCAT_EXIT=str(logcat_exit),
+                        COMPONENT=".services.BettboxVpnService" if short_component else
                        "com.appshub.bettbox.services.BettboxVpnService")
             result = subprocess.run(["sh", "-c", script], env=env, capture_output=True,
                                     text=True, timeout=10)
@@ -151,6 +168,59 @@ if [ "$n" -ge "$SLEEP_LIMIT" ]; then kill -TERM "$PPID"; fi
         self.assertIn("service_running", text)
         self.assertIn("result=http_response status=401", text)
         self.assertFalse(calls)
+
+    def test_exit_incident_collects_correlated_system_evidence_once(self):
+        logcat = "\n".join((
+            "12-22 17:08:45.000 1000 1000 I ActivityManager: unrelated process started",
+            "12-22 17:08:46.300  995  995 I lmkd: Reclaim 'com.bernie.bettbox' reason: low watermark",
+            "12-22 17:08:46.315 1000 1000 I ActivityManager: Process com.bernie.bettbox (pid 42) has died https://private.example/path token=abc123",
+            "12-22 17:08:47.000 1000 1000 I ActivityManager: system transition context",
+            "12-22 17:08:48.000 1000 1000 I ActivityManager: unrelated process started",
+            "12-22 17:08:49.000 1000 1000 I ActivityManager: unrelated later line",
+        ))
+        text, calls, _, _ = self.run_watcher(logcat_text=logcat)
+        self.assertIn("trigger=process_exit", text)
+        self.assertIn("reason=2 (SIGNALED) status=9", text)
+        self.assertIn("system_evidence_result", text)
+        self.assertIn("system_log incident=test-session-1-process_exit-20990101000000000-42", text)
+        self.assertIn("lmkd: Reclaim", text)
+        self.assertIn("ActivityManager: Process com.bernie.bettbox", text)
+        self.assertIn("system transition context", text)
+        self.assertNotIn("unrelated later line", text)
+        self.assertIn("<url-redacted> token=<redacted>", text)
+        self.assertEqual(text.count("incident_detected id=test-session-1-process_exit-"), 1)
+        self.assertIn("watchdog_requested=false", text)
+        self.assertFalse(calls)
+
+    def test_low_memory_and_missing_exit_history_remain_explicit(self):
+        text, calls, _, _ = self.run_watcher(history="low_memory")
+        self.assertIn("reason=3 (LOW_MEMORY)", text)
+        self.assertIn("trigger=process_exit", text)
+        self.assertNotIn("reason=SIGNALED", text)
+        self.assertFalse(calls)
+        text, calls, _, _ = self.run_watcher(history="empty")
+        self.assertIn("process_exit state=not_found", text)
+        self.assertNotIn("incident_detected", text)
+        self.assertFalse(calls)
+
+    def test_logcat_failure_is_recorded_without_changing_monitoring(self):
+        text, calls, _, _ = self.run_watcher(logcat_exit="1")
+        self.assertIn("system_evidence_result", text)
+        self.assertIn("state=failed exit=1", text)
+        self.assertIn("service_running", text)
+        self.assertFalse(calls)
+
+    def test_empty_and_truncated_system_evidence_are_explicit(self):
+        text, _, _, _ = self.run_watcher(logcat_text="ordinary unrelated output")
+        self.assertIn("system_evidence_empty", text)
+        self.assertIn("no_matching_lines_in_retained_buffers", text)
+        evidence = "\n".join(
+            f"12-22 17:08:{index % 60:02d}.000  995 995 I lmkd: reclaim candidate {index}"
+            for index in range(125)
+        )
+        text, _, _, _ = self.run_watcher(logcat_text=evidence)
+        self.assertIn("policy=retain_latest_120", text)
+        self.assertIn("selected=125", text)
 
     def test_unknown_queries_keep_heartbeat_without_recovery(self):
         for state in ("empty", "error", "misleading", "malformed", "timeout"):
@@ -187,7 +257,9 @@ if [ "$n" -ge "$SLEEP_LIMIT" ]; then kill -TERM "$PPID"; fi
 
     def test_record_without_live_process_requires_recovery(self):
         text, calls, _, _ = self.run_watcher(service="record_only")
-        self.assertIn("recovery result=service_running", text)
+        self.assertIn("recovery_result", text)
+        self.assertIn("actor=watchdog state=service_running", text)
+        self.assertIn("watchdog_requested=true", text)
         self.assertIn("start --user 0 -a com.bernie.bettbox.action.START", calls)
         self.assertIn("--ez bettbox_watchdog_recovery true", calls)
         self.assertIn("--es bettbox_watchdog_session test-session-1", calls)
