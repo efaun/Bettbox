@@ -238,3 +238,25 @@ codegraph 已升到 v1.6.7 并全量重建索引（1,842 文件 / 40,546 节点�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 9: 完成看门狗恢复归因日志与 Release 签名安装
+<!-- trellis-session: v=2 fp=2a48e9f3f2b40ba8 -->
+
+**Date**: 2026-12-23
+**Task**: 完成看门狗恢复归因日志与 Release 签名安装
+
+### Summary
+
+完成看门狗历史退出归因日志与回归测试，19 项测试通过；构建并安装 ARM64 Standard Release 到 user 0；为 GitHub Actions 配置固定 Release 签名 Secrets。Finish work 坑点已记录并推广至 .trellis/spec/guides/environment-and-build-pitfalls.md：CI Release 可能使用 Debug fallback 签名，必须独立核验构建类型、ABI、包名、签名和 Android user。当前未完成真实进程杀死/低内存注入验证，:app:lintDebug 仍有 6 个既有错误。当前无活动任务，跳过归档。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `15492506` | 增强看门狗历史退出归因日志 |
+| `65a3f4f0` | 记录 Android Release 签名配置规范 |
+
+### Status
+
+[OK] **Completed**
