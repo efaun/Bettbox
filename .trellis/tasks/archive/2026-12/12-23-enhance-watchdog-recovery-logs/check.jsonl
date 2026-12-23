@@ -1,0 +1,1 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Verify watchdog recovery semantics, explicit uncertainty, log boundedness, and regression coverage."}
