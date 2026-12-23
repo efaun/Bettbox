@@ -68,6 +68,9 @@ case "$1:$2" in
     elif [ "$HISTORY" = old_user ]; then
       printf 'timestamp=2000-01-01 00:00:00.000 pid=42 user=0\n'
       printf 'process=com.bernie.bettbox reason=10 (USER REQUESTED)\n'
+    elif [ "$HISTORY" = old_low_memory ]; then
+      printf 'timestamp=2000-01-01 00:00:00.000 pid=43 user=0\n'
+      printf 'process=com.bernie.bettbox reason=3 (LOW_MEMORY) status=0\n'
     elif [ "$HISTORY" = low_memory ]; then
       printf 'timestamp=2099-01-01 00:00:00.000 pid=43 user=0\n'
       printf 'process=com.bernie.bettbox reason=3 (LOW_MEMORY) status=0\n'
@@ -254,6 +257,26 @@ if [ "$n" -ge "$SLEEP_LIMIT" ]; then kill -TERM "$PPID"; fi
         text, _, content_called, _ = self.run_watcher(history="old_user")
         self.assertIn("service_running", text)
         self.assertTrue(content_called)
+
+    def test_old_low_memory_exit_with_running_service_is_attributed_unknown_once(self):
+        text, calls, content_called, _ = self.run_watcher(history="old_low_memory", sleep_limit=4)
+        self.assertIn("historical_exit_attribution", text)
+        self.assertIn("attribution=unknown reason=exit_predates_observer", text)
+        self.assertIn("exit_pid=43 exit_reason_code=3", text)
+        self.assertIn("watcher_session=test-session-1", text)
+        self.assertIn("service_state=running", text)
+        self.assertIn("watchdog_requested=false", text)
+        self.assertNotIn("actor=watchdog", text)
+        self.assertEqual(text.count("historical_exit_attribution"), 1)
+        self.assertFalse(calls)
+
+    def test_old_exit_with_missing_service_uses_existing_watchdog_recovery_path(self):
+        text, calls, _, _ = self.run_watcher(history="old_low_memory", service="record_only")
+        self.assertNotIn("historical_exit_attribution", text)
+        self.assertIn("trigger=service_missing", text)
+        self.assertIn("actor=watchdog state=service_running", text)
+        self.assertIn("watchdog_requested=true", text)
+        self.assertIn("start --user 0 -a com.bernie.bettbox.action.START", calls)
 
     def test_record_without_live_process_requires_recovery(self):
         text, calls, _, _ = self.run_watcher(service="record_only")

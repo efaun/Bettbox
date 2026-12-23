@@ -51,6 +51,11 @@ internal object WatchdogScript {
         attempts=0
         check_sequence=0
         last_exit_key=''
+        last_historical_exit_key=''
+        pending_historical_exit_key=''
+        pending_historical_exit_timestamp=''
+        pending_historical_exit_pid='unknown'
+        pending_historical_exit_reason='unknown'
         last_service_state=unknown
         incident_id=''
         incident_pid=unknown
@@ -191,6 +196,12 @@ internal object WatchdogScript {
             last_exit_key=${ '$' }exit_key
             incident_key=${ '$' }(printf '%s' "${ '$' }exit_timestamp" | tr -cd '0-9')-${ '$' }exit_pid
             begin_incident process_exit "${ '$' }incident_key" "${ '$' }exit_pid"
+          elif [ -n "${ '$' }exit_timestamp" ] && [ "${ '$' }exit_timestamp" \< "${ '$' }started" ] && [ "${ '$' }exit_key" != "${ '$' }last_historical_exit_key" ]; then
+            pending_historical_exit_key=${ '$' }exit_key
+            pending_historical_exit_timestamp=${ '$' }exit_timestamp
+            pending_historical_exit_pid=${ '$' }{exit_pid:-unknown}
+            pending_historical_exit_reason=${ '$' }(printf '%s' "${ '$' }exit_summary" | sed -n 's/.*reason=\([0-9][0-9]*\).*/\1/p')
+            pending_historical_exit_reason=${ '$' }{pending_historical_exit_reason:-unknown}
           fi
           return 0
         }
@@ -242,6 +253,17 @@ internal object WatchdogScript {
           if [ "${'$'}present" = yes ]; then service_state=running; else service_state=missing; fi
           log_event "check result=service_${'$'}service_state"
           log_event "diagnostic service=${'$'}service_state"
+          if [ "${'$'}service_state" = running ] && [ -n "${'$'}pending_historical_exit_key" ] && [ "${'$'}pending_historical_exit_key" != "${'$'}last_historical_exit_key" ]; then
+            historical_now=${'$'}(date '+%Y-%m-%dT%H:%M:%S%z')
+            historical_pids=${'$'}(current_pids)
+            historical_id=${'$'}session-historical-${'$'}(printf '%s' "${'$'}pending_historical_exit_key" | tr -cd '0-9')
+            log_event "historical_exit_attribution id=${'$'}historical_id attribution=unknown reason=exit_predates_observer exit_time=${'$'}pending_historical_exit_timestamp exit_pid=${'$'}pending_historical_exit_pid exit_reason_code=${'$'}pending_historical_exit_reason watcher_session=${'$'}session watcher_started=${'$'}started observed_at=${'$'}historical_now service_state=running target_pids=${'$'}{historical_pids:-unknown} watchdog_requested=false"
+            last_historical_exit_key=${'$'}pending_historical_exit_key
+            pending_historical_exit_key=''
+          elif [ "${'$'}service_state" = missing ]; then
+            last_historical_exit_key=${'$'}pending_historical_exit_key
+            pending_historical_exit_key=''
+          fi
         }
         while true; do
           check_sequence=${ '$' }((check_sequence + 1))
