@@ -119,6 +119,14 @@ package was already installed for user 0. If the package shows
 `installed=false` / `dataDir=null` for user 0, the `-r` install becomes a fresh
 empty install — stop and confirm with the user before proceeding.
 
+GitHub Actions Release builds must receive the repository secrets `KEYSTORE`,
+`KEY_ALIAS`, `STORE_PASSWORD`, and `KEY_PASSWORD`. The workflow's documented
+fallback uses the Gradle debug key when `KEYSTORE` is absent, even though the
+artifact is still a Release build; that certificate is not compatible with a
+local personal Release keystore. Verify the APK certificate with `apksigner`
+before attempting an update, and fail or obtain explicit approval before
+uninstalling an incompatible user-0 package.
+
 Keep incremental build and dependency caches between builds: do not run
 `flutter clean`, `gradlew clean`, or delete `build/` unless a clean rebuild is
 specifically needed. Flutter Pub, Gradle, Cargo and CargoKit's generated Dart
