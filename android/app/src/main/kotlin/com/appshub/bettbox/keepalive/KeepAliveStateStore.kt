@@ -14,6 +14,7 @@ internal object KeepAliveStateStore {
     private const val KEY_SESSION = "session_id"
     private const val KEY_STARTED_AT = "started_at"
     private const val KEY_STOP_REASON = "stop_reason"
+    private const val KEY_WATCHDOG_LOGS_ENABLED = "watchdog_logs_enabled"
     private var persistenceFailed = false
 
     @Synchronized
@@ -33,6 +34,9 @@ internal object KeepAliveStateStore {
     fun isCoreActive(): Boolean = snapshot().desiredRunning
     fun activeServiceClass(): String? = snapshot().serviceClass
     fun isWatchdogExpected(): Boolean = snapshot().let { it.enabled && it.desiredRunning }
+    fun areWatchdogLogsEnabled(context: Context = BettboxApplication.getAppContext()): Boolean =
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .getBoolean(KEY_WATCHDOG_LOGS_ENABLED, false)
     fun isSessionExpected(id: String): Boolean = snapshot().expects(id)
     fun isStartExpected(id: String): Boolean = snapshot().let { it.desiredRunning && it.id == id }
 
@@ -46,6 +50,13 @@ internal object KeepAliveStateStore {
         } else
             state.copy(enabled = false, id = newId(), stopReason = "shizuku_disabled"))
     }
+
+    @Synchronized
+    fun setWatchdogLogsEnabled(enabled: Boolean): Boolean =
+        BettboxApplication.getAppContext()
+            .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_WATCHDOG_LOGS_ENABLED, enabled)
+            .commit()
 
     @Synchronized
     fun requestStart(recoverySession: String? = null): String? {

@@ -20,6 +20,7 @@ class KeepAliveStateProvider : ContentProvider() {
         val state = KeepAliveStateStore.snapshot(appContext)
         return Bundle().apply {
             putBoolean("active", state.enabled && state.desiredRunning)
+            putBoolean("logs_enabled", KeepAliveStateStore.areWatchdogLogsEnabled(appContext))
             putString("session", state.id)
             putString("stop_reason", state.stopReason)
         }

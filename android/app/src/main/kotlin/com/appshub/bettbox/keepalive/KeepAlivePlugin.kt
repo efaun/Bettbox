@@ -46,6 +46,15 @@ class KeepAlivePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHa
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "getStatus" -> result.success(KeepAliveController.status())
+            "setWatchdogLogsEnabled" -> {
+                val enabled = call.argument<Boolean>("enabled")
+                if (enabled == null) {
+                    result.error("invalid_argument", "enabled is required", null)
+                } else {
+                    val success = KeepAliveController.setWatchdogLogsEnabled(enabled)
+                    result.success(mapOf("enabled" to success, "status" to KeepAliveController.status()))
+                }
+            }
             "setShizukuEnabled" -> {
                 val enabled = call.argument<Boolean>("enabled")
                 if (enabled == null) {

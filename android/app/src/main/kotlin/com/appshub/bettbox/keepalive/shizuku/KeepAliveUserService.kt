@@ -18,6 +18,7 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
         sessionId: String,
         sessionStartedAt: Long,
         userId: Int,
+        logsEnabled: Boolean,
     ): Boolean {
         return runCatching {
             if (!isSafePackageName(packageName) || !isSafeComponentName(serviceClassName)) return false
@@ -27,7 +28,8 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
             activePackageName = packageName
             val marker = WatchdogScript.marker(packageName, sessionId)
             if (watchdogPids(packageName).any { processMatches(it, marker, exact = true) }) return true
-            if (watchdogPids(packageName).isNotEmpty() && !stopWatchdog(packageName, "script_or_session_replaced")) return false
+            if (watchdogPids(packageName).isNotEmpty() &&
+                !stopWatchdog(packageName, "script_or_session_replaced", writeLog = logsEnabled)) return false
             activePackageName = packageName
             val script = WatchdogScript.build(
                 packageName = packageName,
@@ -36,6 +38,7 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
                 sessionId = sessionId,
                 startedAt = sessionStartedAt,
                 userId = userId,
+                logsEnabled = logsEnabled,
             )
             val command = "nohup setsid sh -c ${quote(script)} ${quote(marker)} " +
                 ">/dev/null 2>&1 </dev/null & echo \$!"
@@ -62,12 +65,12 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
     }
 
     @Synchronized
-    override fun stopWatchdog(packageName: String, reason: String): Boolean {
+    override fun stopWatchdog(packageName: String, reason: String, writeLog: Boolean): Boolean {
         return runCatching {
             if (!isSafePackageName(packageName) || !isSafeLogToken(reason)) return false
             val pids = watchdogPids(packageName)
             Log.i(TAG, "Stopping watchdog for $packageName; reason=$reason; pids=$pids")
-            if (!appendLocalLog(packageName, "stop_requested reason=$reason")) {
+            if (writeLog && !appendLocalLog(packageName, "stop_requested reason=$reason")) {
                 Log.w(TAG, "Failed to persist watchdog stop reason=$reason")
             }
             if (pids.isEmpty()) {
@@ -100,9 +103,6 @@ class KeepAliveUserService(private val serviceContext: Context? = null) : IKeepA
         Log.i(TAG, "Destroying UserService; activePackageName=$activePackageName")
         runCatching {
             activePackageName?.let { packageName ->
-                if (!appendLocalLog(packageName, "stop_requested reason=user_service_destroyed")) {
-                    Log.w(TAG, "Failed to persist watchdog destruction reason")
-                }
                 watchdogPids(packageName).forEach { Process.killProcess(it) }
             }
         }

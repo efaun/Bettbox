@@ -25,6 +25,9 @@ class _KeepAliveSectionState extends State<KeepAliveSection>
   static const _loadingStatus = '正在读取状态…';
   static const _openShizukuLabel = '打开 Shizuku';
   static const _shizukuError = '无法启动 Shizuku 看门狗，请检查 Shizuku 状态和授权';
+  static const _watchdogLogsTitle = '看门狗日志';
+  static const _watchdogLogsHelp = '记录看门狗诊断信息到 logcat 和手机本地文件；不影响软件其他日志。默认关闭。';
+  static const _watchdogLogsError = '无法更新看门狗日志设置';
 
   final KeepAliveBridge _keepAlive = KeepAliveBridge();
   Map<String, Object?> _status = const {};
@@ -37,6 +40,7 @@ class _KeepAliveSectionState extends State<KeepAliveSection>
       _status['shizukuPermissionGranted'] == true;
   bool get _watchdogRunning => _status['watchdogRunning'] == true;
   bool get _coreActive => _status['coreActive'] == true;
+  bool get _watchdogLogsEnabled => _status['watchdogLogsEnabled'] == true;
 
   @override
   void initState() {
@@ -100,6 +104,20 @@ class _KeepAliveSectionState extends State<KeepAliveSection>
     }
   }
 
+  Future<void> _setWatchdogLogsEnabled(bool enabled) async {
+    try {
+      final result = await _keepAlive.setWatchdogLogsEnabled(enabled);
+      await _refreshStatus();
+      if (result['enabled'] != true && mounted) {
+        context.showSnackBar(_watchdogLogsError);
+      }
+    } catch (error) {
+      commonPrint.warn('Update watchdog logs failed: $error', module: 'System');
+      await _refreshStatus();
+      if (mounted) context.showSnackBar(_watchdogLogsError);
+    }
+  }
+
   String get _shizukuStatus {
     if (!_shizukuEnabled) return _disabled;
     if (!_shizukuAvailable) return _serverUnavailable;
@@ -143,6 +161,14 @@ class _KeepAliveSectionState extends State<KeepAliveSection>
           delegate: SwitchDelegate(
             value: _shizukuEnabled,
             onChanged: _setShizukuEnabled,
+          ),
+        ),
+        ListItem.switchItem(
+          title: const Text(_watchdogLogsTitle),
+          subtitle: const Text(_watchdogLogsHelp),
+          delegate: SwitchDelegate(
+            value: _watchdogLogsEnabled,
+            onChanged: _setWatchdogLogsEnabled,
           ),
         ),
         if (!_shizukuAvailable)

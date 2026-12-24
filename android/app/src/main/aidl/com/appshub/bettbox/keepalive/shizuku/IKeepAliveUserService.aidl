@@ -9,10 +9,11 @@ interface IKeepAliveUserService {
         String stateProviderAuthority,
         String sessionId,
         long sessionStartedAt,
-        int userId
+        int userId,
+        boolean logsEnabled
     );
 
-    boolean stopWatchdog(String packageName, String reason);
+    boolean stopWatchdog(String packageName, String reason, boolean writeLog);
 
     boolean isWatchdogRunning(String packageName);
 }

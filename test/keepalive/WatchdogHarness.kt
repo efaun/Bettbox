@@ -16,9 +16,11 @@ fun main(args: Array<String>) {
     }
     if (args.firstOrNull() == "script") {
         val packageName = args.getOrNull(2) ?: "com.bernie.bettbox"
+        val logsEnabled = args.getOrNull(3)?.toBooleanStrictOrNull() ?: true
         print(WatchdogScript.build(
             packageName, "com.appshub.bettbox.services.BettboxVpnService",
-            "$packageName.keepalive", "test-session-1", 1700000000000L, 0, args[1],
+            "$packageName.keepalive", "test-session-1", 1700000000000L, 0,
+            logsEnabled = logsEnabled, logDirectory = args[1],
         ))
         return
     }

@@ -18,6 +18,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Database Guidelines](./database-guidelines.md) | ORM patterns, queries, migrations | To fill |
 | [Error Handling](./error-handling.md) | Error types, handling strategies | To fill |
 | [Quality Guidelines](./quality-guidelines.md) | Native Shizuku watchdog contracts, regression checks and stop safety | Active (keep-alive) |
+| [Watchdog Logging](./keepalive-logging.md) | Watchdog-only log preference, provider/AIDL contract, and sink tests | Active |
 | [Managed Front Groups](./managed-front-groups.md) | Cross-layer front-group metadata contract | Active |
 | [Logging Guidelines](./logging-guidelines.md) | Structured logging, log levels | To fill |
 

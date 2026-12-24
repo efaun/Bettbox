@@ -6,7 +6,7 @@ import java.util.Locale
 
 /** Pure generator: regression tests execute exactly the script shipped to Shizuku. */
 internal object WatchdogScript {
-    const val VERSION = 8
+    const val VERSION = 9
     const val MAX_LOG_BYTES = 1_048_576
 
     fun markerPrefix(packageName: String) = "bettbox_keepalive_watchdog_${packageName.replace('.', '_')}"
@@ -20,6 +20,7 @@ internal object WatchdogScript {
         sessionId: String,
         startedAt: Long,
         userId: Int,
+        logsEnabled: Boolean = false,
         logDirectory: String = "/sdcard/Download/Bettbox",
     ): String = TEMPLATE.trimIndent()
         .replace("@PACKAGE@", quote(packageName))
@@ -30,6 +31,7 @@ internal object WatchdogScript {
         .replace("@SESSION@", quote(sessionId))
         .replace("@STARTED@", quote(SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(startedAt))))
         .replace("@USER@", userId.toString())
+        .replace("@LOGS_ENABLED@", logsEnabled.toString())
         .replace("@COMPONENT@", quote("$packageName/com.appshub.bettbox.TempActivity"))
         .replace("@ACTION@", quote("$packageName.action.START"))
         .replace("@LOG_DIR@", quote(logDirectory))
@@ -44,6 +46,7 @@ internal object WatchdogScript {
         session=@SESSION@
         started=@STARTED@
         user_id=@USER@
+        logs_enabled=@LOGS_ENABLED@
         marker=@MARKER@
         log_dir=@LOG_DIR@
         log_file="${'$'}log_dir/keepalive.log"
@@ -60,6 +63,7 @@ internal object WatchdogScript {
         incident_id=''
         incident_pid=unknown
         log_event() {
+          [ "${'$'}logs_enabled" = true ] || return 0
           log -t BettboxKeepAliveWatchdog "${'$'}1"
           if ! mkdir -p "${'$'}log_dir" 2>/dev/null; then log -t BettboxKeepAliveWatchdog 'file logging failed: mkdir'; return 0; fi
           if [ -f "${'$'}log_file" ] && [ "${'$'}(wc -c < "${'$'}log_file" 2>/dev/null || printf 0)" -ge @MAX_LOG_BYTES@ ]; then
@@ -206,13 +210,13 @@ internal object WatchdogScript {
           return 0
         }
         read_state() {
-          log_event 'query_started phase=desired_state'
           state_output=${'$'}(timeout -k 2 8 content call --user "${'$'}user_id" --uri @URI@ --method isCoreActive 2>&1)
           state_rc=${'$'}?
           state=unknown
           if [ "${'$'}state_rc" -eq 0 ]; then
             case "${'$'}state_output" in
               'Result: Bundle['*)
+                if printf '%s' "${'$'}state_output" | grep -Eq '(^|[,{[:space:]])logs_enabled=true([,}[:space:]]|${'$'})'; then logs_enabled=true; else logs_enabled=false; fi
                 if printf '%s' "${'$'}state_output" | grep -Eq '(^|[,{[:space:]])active=false([,}[:space:]]|${'$'})'; then
                   state=inactive
                 elif printf '%s' "${'$'}state_output" | grep -Eq '(^|[,{[:space:]])active=true([,}[:space:]]|${'$'})'; then

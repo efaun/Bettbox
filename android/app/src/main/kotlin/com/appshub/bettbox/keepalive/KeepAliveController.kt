@@ -124,6 +124,7 @@ internal object KeepAliveController {
             "shizukuSupported" to compatibility.supported,
             "shizukuPermissionGranted" to permissionGranted,
             "shizukuEnabled" to KeepAliveStateStore.isShizukuEnabled(),
+            "watchdogLogsEnabled" to KeepAliveStateStore.areWatchdogLogsEnabled(context),
             "watchdogRunning" to watchdogRunning,
             "coreActive" to KeepAliveStateStore.isCoreActive(),
         )
@@ -139,7 +140,7 @@ internal object KeepAliveController {
             return
         }
         if (!enabled) {
-            stopWatchdog("shizuku_disabled")
+            stopWatchdog("shizuku_disabled", writeLog = false)
             callback(true)
             return
         }
@@ -150,6 +151,9 @@ internal object KeepAliveController {
         }
         startWatchdog(callback)
     }
+
+    fun setWatchdogLogsEnabled(enabled: Boolean): Boolean =
+        KeepAliveStateStore.setWatchdogLogsEnabled(enabled)
 
     fun onStartRequested(recoverySession: String? = null): String? =
         KeepAliveStateStore.requestStart(recoverySession)
@@ -166,7 +170,7 @@ internal object KeepAliveController {
         Log.i(TAG, "Session stopped; reason=$reason")
         KeepAliveStateStore.stop(reason)
         com.appshub.bettbox.ColdStart.cancelPendingStart()
-        stopWatchdog(reason)
+        stopWatchdog(reason, writeLog = false)
     }
 
     private fun startWatchdog(callback: ((Boolean) -> Unit)? = null) {
@@ -230,15 +234,19 @@ internal object KeepAliveController {
                 state.id,
                 state.startedAt,
                 android.os.Process.myUid() / 100000,
+                KeepAliveStateStore.areWatchdogLogsEnabled(context),
             )
             if (!started) Log.e(TAG, "Shizuku UserService rejected watchdog start")
             started
         }.getOrDefault(false)
     }
 
-    private fun stopWatchdog(reason: String) {
+    private fun stopWatchdog(
+        reason: String,
+        writeLog: Boolean = KeepAliveStateStore.areWatchdogLogsEnabled(context),
+    ) {
         mainHandler.removeCallbacks(bindTimeout)
-        runCatching { userService?.stopWatchdog(context.packageName, reason) }
+        runCatching { userService?.stopWatchdog(context.packageName, reason, writeLog) }
         if (userServiceBound) {
             runCatching {
                 Shizuku.unbindUserService(userServiceArgs, userServiceConnection, true)
