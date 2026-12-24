@@ -3,7 +3,7 @@
   "name": "sync-upstream-watchdog-log-toggle",
   "title": "同步上游并增加看门狗日志开关",
   "description": "合并 upstream 最新代码，并为看门狗日志增加可配置开关",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

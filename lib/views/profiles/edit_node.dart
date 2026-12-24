@@ -12,7 +12,6 @@ import 'package:bett_box/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'managed_front_groups.dart';
 import 'nodes.dart';
 import 'overlay_status.dart';
 import 'script_options.dart';
@@ -239,7 +238,6 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
   List<String> _routeGroups = const [];
   Set<String> _serviceGroups = const {};
   Set<String> _nodeRegions = const {};
-  Set<String> _scriptFronts = const {};
   bool _testing = false;
   int? _delay;
   bool _tested = false;
@@ -311,7 +309,6 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
     ).wait;
     final catalog = catalogIndex.catalog;
     final data = await JavaScriptRuntimeManager.extractScriptOptions(script);
-    final scriptFronts = extractFrontGroups(data);
     final (:options, icons: _, :policyGroupOptions) = processScriptOptions(
       data,
       script,
@@ -361,7 +358,6 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
       _regions = regions;
       _serviceGroups = services;
       _nodeRegions = matched.intersection(regions.toSet());
-      _scriptFronts = scriptFronts;
       _routeGroups = [
         for (final name in order)
           if (services.contains(name) || regions.contains(name)) name,
@@ -669,11 +665,6 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
   }
 
   List<Widget> _buildManaged(bool managed) {
-    final liveGroups = ref.watch(
-      currentGroupsStateProvider.select(
-        (state) => runtimeFrontGroups(state.value),
-      ),
-    );
     final landing = _role == NodeRole.landing;
     final ids = {for (final node in _nodes) node.id};
     final nodeFronts = ref.watch(
@@ -701,12 +692,7 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
         _buildCard(
           _BindingEditor(
             binding: _managed,
-            fronts: [
-              ..._regions,
-              ...nodeFronts,
-              ..._scriptFronts,
-              ...liveGroups,
-            ],
+            fronts: [..._regions, ...nodeFronts],
             groups: _managedGroups,
             tip: appLocalizations.managedNodeTip,
             warning: managed && !_frontUdp
